@@ -1,0 +1,60 @@
+{
+  "name": "@yfwu2020/dsh-file-preview",
+  "version": "0.1.32",
+  "description": "DSH 文件预览：按会话顺序找回、预览和切换文件，支持侧栏卡片快切与全屏预览",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yfwu2020/dsh-file-preview.git"
+  },
+  "homepage": "https://github.com/yfwu2020/dsh-file-preview#readme",
+  "bugs": {
+    "url": "https://github.com/yfwu2020/dsh-file-preview/issues"
+  },
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "src",
+    "scripts",
+    "tests",
+    "README.md",
+    "LICENSE",
+    "cordis.patch.yml"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "npm run build && npm test"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.0.0 <5"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "highlight.js": "11.11.1",
+    "jsdom": "^29.1.1",
+    "markdown-it": "14.2.0",
+    "pdfjs-dist": "5.4.624"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-sidebar-documentpreview",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-api-workspace-files"
+      ],
+      "platform": "web"
+    }
+  }
+}

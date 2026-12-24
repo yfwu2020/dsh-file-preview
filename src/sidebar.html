@@ -1,0 +1,22 @@
+<div id="work" tabindex="-1">
+  <header>
+    <button id="swap" aria-label="切回上一份文件" disabled><svg viewBox="0 0 24 24"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg></button>
+    <span id="filename"></span><span id="count"></span>
+    <button id="expand" title="全屏预览" aria-label="全屏预览"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button>
+  </header>
+  <main id="art"></main>
+  <div id="deck" aria-hidden="true"></div>
+  <div id="grip" aria-label="滑动浏览，单击切换，上拉在新标签打开"></div>
+  <div id="pullTip" hidden></div>
+  <div id="cardMenu" role="menu" hidden><button id="openInTab" role="menuitem">在新标签打开</button></div>
+  <div id="dock">
+    <div id="quick"><button id="stack" title="查看全部文件" aria-expanded="false"><span id="mini"></span><span id="total"></span></button></div>
+    <div id="scale"><button id="minus" aria-label="缩小">−</button><button id="percent" title="适应窗口"></button><button id="plus" aria-label="放大">+</button></div>
+  </div>
+  <section id="map" hidden>
+    <header><strong>文件总览</strong><button id="older" title="加载更早的文件" aria-label="加载更早的文件" hidden>↑</button><select id="groupBy" aria-label="分组方式">
+      <option value="round">按轮次</option><option value="source">按来源</option><option value="type">按类型</option><option value="date">按日期</option><option value="all">不分组</option>
+    </select><button id="back" aria-label="返回">×</button></header>
+    <div id="sheet"></div>
+  </section>
+</div>

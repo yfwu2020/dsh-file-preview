@@ -1,0 +1,19 @@
+/* Only size the projected component. DSH owns its theme, syntax and toolbar. */
+[data-session-code], [data-session-code] > div {
+  width:100%; height:100%; min-width:0; min-height:0; white-space:normal;
+}
+[data-session-code] .md-code-block {
+  --dsl-code-block-border-radius:0px;
+  --dsl-code-block-background:transparent;
+  --dsl-code-block-line-white-space:pre;
+  display:flex; flex-direction:column; height:100%; min-height:0; margin:0; position:static;
+}
+[data-session-code] .md-code-block > [data-code-block-content] {
+  display:block; position:relative; flex:1; min-height:0; min-width:0; overflow:auto; overscroll-behavior:contain;
+}
+[data-session-code] .md-code-block pre {
+  box-sizing:border-box; min-width:100%; padding:16px; overflow:visible;
+  white-space:pre; word-break:normal; overflow-wrap:normal;
+}
+[data-session-code][data-wrap=true] .md-code-block {--dsl-code-block-line-white-space:pre-wrap}
+[data-session-code][data-wrap=true] .md-code-block pre {white-space:pre-wrap;overflow-wrap:anywhere}

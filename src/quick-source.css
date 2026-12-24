@@ -1,0 +1,29 @@
+/* The card is an inert first-screen snapshot. Use the host's typography,
+   theme and line geometry without mounting a live editor for every card. */
+#art .paper[data-quick-source],#art .paper.markdown{
+  --syntax-key:var(--shiki-token-keyword,light-dark(#d6336c,#ff8787));
+  --syntax-name:var(--shiki-token-function,light-dark(#6741d9,#b197fc));
+  --syntax-string:var(--shiki-token-string,light-dark(#2f9e44,#8ce99a));
+  --syntax-value:var(--shiki-token-constant,light-dark(#1c7ed6,#4dabf7));
+  --syntax-comment:var(--shiki-token-comment,#868e96);
+}
+#art .paper[data-quick-source]{
+  padding:0;overflow:hidden;background:var(--surface);pointer-events:none
+}
+#art .source-label{
+  color:var(--dsw-alias-label-tertiary,var(--dim));padding:10px 22px 8px;
+  font:11px/24px var(--ds-font-family-code,monospace)
+}
+#art [data-quick-source] pre{
+  padding:16px;font:var(--dsw-font-markdown-code-block,13px/1.6 ui-monospace,monospace)
+}
+#art [data-quick-source] pre code{display:block;counter-reset:row;white-space:normal;font:inherit}
+#art [data-quick-source] .line{
+  position:relative;display:block;min-height:1lh;counter-increment:row;
+  padding-inline-start:calc(4ch + 12px);white-space:pre-wrap;overflow-wrap:anywhere
+}
+#art [data-quick-source=false] .line{white-space:pre;overflow-wrap:normal}
+#art [data-quick-source] .line::before{
+  position:absolute;inset-inline-start:0;width:4ch;text-align:end;
+  color:var(--dsw-alias-label-tertiary,var(--dim));content:counter(row);user-select:none
+}

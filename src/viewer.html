@@ -1,0 +1,10 @@
+<div id="viewer" role="dialog" aria-modal="true" tabindex="-1" aria-label="文件预览" hidden>
+<div class="toolbar"><div class="history"><div id="position"></div><button hidden id="older" title="加载更早的文件" aria-label="加载更早的文件">↑</button></div><div class="meta"><span id="name"></span><span id="source"></span></div><div class="tools"><button id="openSide" aria-label="在侧边栏打开" title="在侧边栏打开"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14.5 4v16"/></svg><span>在侧边栏打开</span></button><a id="download" title="下载文件" aria-label="下载文件"></a><button id="close" aria-label="关闭预览" title="关闭预览 (Esc)"></button></div></div>
+<nav id="rail" aria-label="按会话顺序排列的文件"></nav>
+<div id="stage"></div>
+<div id="fileInfo" role="tooltip" hidden>
+ <div class="heading"><strong id="infoName"></strong><small id="infoSource"></small></div>
+ <div class="facts" id="infoFacts"></div>
+</div>
+<div id="exitTip">点击缩略图切换　·　空白处滚轮翻页　·　空格退出</div>
+</div>

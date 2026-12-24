@@ -1,0 +1,66 @@
+:is(#stage,#art) .paper:is(.markdown,.code){
+  width:min(100%,820px);padding:clamp(20px,4.5vw,56px);
+  line-height:1.78;overflow-wrap:anywhere;scrollbar-color:var(--rule) transparent;
+  --syntax-key:light-dark(#983255,#ff97af);
+  --syntax-name:light-dark(#6943ab,#ccafff);
+  --syntax-string:light-dark(#116345,#93dcb9);
+  --syntax-value:light-dark(#175ba8,#8ac7ff);
+  --syntax-comment:light-dark(#6a727c,#a1a7b3)
+}
+#stage .paper.code{width:min(100%,1000px);padding:clamp(18px,3.8vw,42px)}
+:is(#stage,#art) .markdown :is(h1,h2,h3,h4,h5,h6){line-height:1.36;font-weight:650;margin:1.5em 0 .55em;letter-spacing:-.015em}
+:is(#stage,#art) .markdown h1{font-size:1.85em}
+:is(#stage,#art) .markdown h2{font-size:1.4em}
+:is(#stage,#art) .markdown h3{font-size:1.16em}
+:is(#stage,#art) .markdown :is(h4,h5,h6){font-size:1em}
+:is(#stage,#art) .markdown p{white-space:normal;margin:.85em 0}
+:is(#stage,#art) .markdown ul,:is(#stage,#art) .markdown ol{padding-inline-start:1.65em}
+:is(#stage,#art) .markdown li+li{margin-top:.26em}
+:is(#stage,#art) .markdown li>ul,:is(#stage,#art) .markdown li>ol{margin:.3em 0}
+:is(#stage,#art) .markdown blockquote{margin:1.25em 0;padding:1px 1.1em;border-left:3px solid var(--rule);color:var(--dim)}
+:is(#stage,#art) .markdown hr{border:0;border-top:1px solid var(--rule);margin:1.8em 0}
+:is(#stage,#art) .markdown .link{color:var(--syntax-value);text-decoration:underline;text-underline-offset:3px}
+:is(#stage,#art) .markdown .image-alt{color:var(--dim);font-size:.92em}
+:is(#stage,#art) .markdown table{white-space:normal;margin:1.2em 0}
+:is(#stage,#art) .markdown :is(th,td){padding:8px 12px;border:1px solid var(--rule);vertical-align:top}
+:is(#stage,#art) .markdown th{color:inherit;font-weight:600;font-size:inherit;background:var(--tint)}
+:is(#stage,#art) :is(.markdown,.code) :is(code,pre){
+  font:13px/1.72 var(--dsw-font-mono,ui-monospace,'SFMono-Regular',Consolas,monospace);
+  font-variant-ligatures:none;tab-size:4;white-space:pre-wrap;overflow-wrap:anywhere
+}
+#stage .code pre,#art .code pre{margin:0}
+#art .paper.code{width:100%;padding:16px;background:var(--surface);user-select:text}
+#art .paper.code:has(>slot){padding:0}
+:is(#stage,#art) .markdown pre{padding:16px 18px;border-radius:10px;background:var(--tint);margin:1.1em 0}
+:is(#stage,#art) .markdown :not(pre)>code{background:var(--tint);border-radius:4px;padding:2px 5px;font-size:.9em}
+:is(#stage,#art) .markdown>:first-child{margin-top:0}
+:is(#stage,#art) .markdown>:last-child{margin-bottom:0}
+:is(#stage,#art) :is(.hljs-keyword,.hljs-selector-tag,.hljs-meta,.hljs-name){color:var(--syntax-key)}
+:is(#stage,#art) :is(.hljs-title,.hljs-type,.hljs-built_in,.hljs-selector-class){color:var(--syntax-name)}
+:is(#stage,#art) :is(.hljs-string,.hljs-regexp,.hljs-addition){color:var(--syntax-string)}
+:is(#stage,#art) :is(.hljs-attr,.hljs-attribute,.hljs-number,.hljs-literal,.hljs-symbol,.hljs-variable){color:var(--syntax-value)}
+:is(#stage,#art) :is(.hljs-comment,.hljs-quote){color:var(--syntax-comment)}
+
+/* Native TextPreview supplies a transparent document over the sidebar base. */
+#art .paper.markdown{
+  width:100%;padding:10px 12px;white-space:normal;user-select:text;
+  font:var(--dsw-font-markdown-base,15px/1.6 var(--dsw-font,system-ui,sans-serif))
+}
+#art .markdown :is(h1,h2,h3,h4,h5,h6){margin:16px 0;letter-spacing:normal}
+#art .markdown :is(h1,h2,h3){margin-top:32px}
+#art .markdown h1{font:var(--dsw-font-markdown-h1,650 1.85em/1.36 system-ui)}
+#art .markdown h2{font:var(--dsw-font-markdown-h2,650 1.4em/1.36 system-ui)}
+#art .markdown h3{font:var(--dsw-font-markdown-h3,650 1.16em/1.36 system-ui)}
+#art .markdown h4{font:var(--dsw-font-markdown-h4,650 1em/1.36 system-ui)}
+#art .markdown :is(h5,h6){font:var(--dsw-font-markdown-base-strong,600 1em/1.6 system-ui)}
+#art .markdown :is(p,ul,ol){margin:16px 0}
+#art .markdown :is(ul,ol){padding-inline-start:18px}
+#art .markdown strong{font-weight:600}
+#art .markdown .link{color:var(--dsw-alias-link,var(--syntax-value));text-decoration:none}
+#art .markdown pre{background:var(--dsw-alias-bg-layer-1,var(--tint))}
+#art .markdown .frontmatter{padding:10px 12px;border:.5px solid var(--dsw-alias-border-l2,var(--rule));border-radius:var(--dsw-radius-md,6px);margin:0 0 16px}
+#art .markdown>:first-child,#art .markdown>.frontmatter+*{margin-top:0}
+#art .markdown>:last-child{margin-bottom:0}
+:is(#stage,#art) .paper.markdown img{max-width:100%;height:auto;width:auto;cursor:default;margin:.6em 0}
+:is(#stage,#art) .markdown [role=link]{cursor:pointer}
+:is(#stage,#art) .markdown [role=link]:hover{text-decoration:underline}

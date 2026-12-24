@@ -1,0 +1,9 @@
+:host{position:absolute;inset:0;overflow:hidden}
+#art{inset:0;background:var(--surface)}
+#art .paper[data-quick-source]{overflow:auto;pointer-events:auto;background:var(--surface)}
+:host([data-wrap=true]) #art [data-quick-source] .line{white-space:pre-wrap;overflow-wrap:anywhere}
+:host([data-wrap=false]) #art [data-quick-source] .line{white-space:pre;overflow-wrap:normal}
+#dock{display:flex;align-items:center}
+#dock:before{display:none}
+#art .panel > img{cursor:grab}
+#art .panel > img:active{cursor:grabbing}

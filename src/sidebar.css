@@ -1,0 +1,116 @@
+#deck{position:absolute;inset:0;pointer-events:none;z-index:2;contain:strict}
+#deck canvas{position:absolute;left:50%;top:0;margin:-42px 0 0 -60px;width:120px;height:84px;will-change:transform,opacity}
+#grip{position:absolute;z-index:3;touch-action:none;cursor:grab;outline-offset:0;border-radius:9px}
+#grip:active{cursor:grabbing}#grip:focus-visible{outline:1px solid #85858a}
+#dock{position:absolute;z-index:4;left:50%;transform:translateX(-50%);bottom:12px;height:40px;padding:4px;gap:3px;color:#f2f2f3}
+#dock button{height:32px;justify-content:center;border-radius:10px;gap:5px;flex:none}
+#dock button:hover,.pane header button:hover,#levels button:hover,#dock button[aria-expanded=true]{background:#3b3b3e}
+#stack{position:relative;touch-action:manipulation}#mini{width:36px;height:24px;position:relative;pointer-events:none}
+#mini canvas{
+ position:absolute;border-radius:3px;background:#424247;object-fit:cover;
+ width:21px;height:17px;top:3.5px;left:7.5px;
+ box-shadow:0 1px 2px #0006,0 0 0 .55px #121214;
+}
+#mini canvas:not(:last-child){visibility:var(--wings,hidden)}
+#mini canvas:first-child{transform:translateX(calc(-1 * var(--offset,0px)))}
+#mini canvas:nth-child(2){transform:translateX(var(--offset,0px))}
+#mini canvas:last-child{width:23px;height:20px;top:2px;left:6.5px}
+#mini:after{content:"";position:absolute;inset:2px 6.5px;border-radius:3px;box-shadow:inset 0 0 0 .55px #ffffff45}
+#stack span,#swap span,#swap em{pointer-events:none}#total{font-size:11px;color:#ddd}
+#dock #quick{
+ position:absolute;bottom:calc(100% + 9px);left:50%;transform:translateX(-50%);
+ width:78px;height:36px;display:flex;align-items:center;justify-content:center;padding:3px;
+ border-radius:12px;background:#242426fa;border:1px solid #49494c;box-shadow:0 2px 12px #0004;
+ opacity:0;pointer-events:none;transition:opacity .12s
+}
+#dock #quick #stack{
+ position:relative;left:auto;bottom:auto;transform:none;opacity:1;pointer-events:auto;
+ width:70px;height:28px;justify-content:center;gap:6px;background:transparent;box-shadow:none;border:0;border-radius:8px;transition:none
+}
+#dock #quick #stack:before{inset:-6px -4px -12px}
+#dock #quick #stack:hover{background:transparent}
+#grip{cursor:grab}
+#grip:active{cursor:grabbing}
+#pullTip{position:absolute;z-index:8;color:#f5f5f7;border:1px solid #ffffff26;background:#242426f7;box-shadow:0 3px 12px #0003}
+#pullTip{transform:translate(-50%,-100%);border-radius:8px;font-size:11.5px;padding:4px 9px;pointer-events:none;white-space:nowrap}
+#pullTip.ready{background:#fafafa;color:#1a1a1c;border-color:#1112}
+/* A single contextual action, with no outer menu tray. */
+#cardMenu{
+ --rim:var(--rule);--over:var(--tint);
+ position:absolute;z-index:8;color:var(--ink);background:var(--surface);
+ border-radius:7px;box-shadow:0 0 0 .5px var(--rim),0 2px 7px #0002,0 1px 2px #0001;
+ -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)
+}
+#cardMenu button{
+ height:24px;padding:0 8px;font-size:11px;line-height:1;
+ white-space:nowrap;justify-content:center;border-radius:inherit
+}
+
+#cardMenu button:is(:hover,:focus-visible){background:var(--over)}
+#cardMenu button:active{background:var(--rim)}
+#cardMenu button::before{content:'';position:absolute;inset:-3px;border-radius:9px}
+@media(prefers-reduced-motion:no-preference){
+ #cardMenu:not([hidden]){animation:showAction .105s ease-out}
+ @keyframes showAction{from{opacity:0;transform:translateY(2px)}}
+}
+
+#dock:hover #quick,#dock #quick:focus-within,#work.peek #dock #quick{opacity:1;pointer-events:auto}
+@media(hover:none){#dock #quick{opacity:1;pointer-events:auto}}
+@media(prefers-reduced-motion:reduce){#dock #quick{transition:none}}
+:host{display:block;position:relative;width:100%;height:100%;min-height:0;flex:1;isolation:isolate}
+#work{background:#161618;position:absolute;inset:0;overflow:hidden;outline:none;font-size:13px}
+header{position:absolute;inset:0 0 auto;height:42px;padding:0 10px;display:flex;align-items:center;gap:9px;border-bottom:1px solid #ffffff10}
+header button{width:28px;height:28px;border-radius:7px;font-size:20px}
+header button:hover:enabled{background:#ffffff12}
+button:disabled{opacity:.33;cursor:default}
+#filename{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#ddd}
+#count{font-variant-numeric:tabular-nums;color:#999;font-size:12px}
+#art{position:absolute;inset:42px 0 0;overflow:hidden}
+#art .paper,#art .site{height:100%;width:100%;border:none;border-radius:0;background:white}
+#art .code{background:#191b22}
+#art .paper{padding:28px}
+#art .panel:has(>img){overflow-x:hidden;overflow-y:auto;pointer-events:auto;place-items:safe center;overscroll-behavior:contain}
+/* Keep the same inset for file, capture and upload previews. */
+#art .panel:has(>img){padding:12px;box-sizing:border-box}
+#art .panel.native-image img{box-shadow:none;border-radius:var(--dsw-radius-md,4px)}
+#art img{position:relative;max-width:none;max-height:none;width:var(--size,auto);border-radius:4px}
+#dock.empty{border-color:transparent;background:transparent;box-shadow:none;width:78px;pointer-events:none}
+#dock.empty #stack{pointer-events:auto}
+#dock:before{content:"";position:absolute;bottom:100%;height:52px;left:50%;transform:translateX(-50%);width:84px;pointer-events:auto}
+#dock #quick{pointer-events:auto}
+/* Only the zoom strip fades. Keep its hit area and the fan above it stable. */
+#dock #scale{
+ display:flex;align-items:center;margin:-4px;padding:3px;height:40px;border-radius:14px;
+ opacity:0;transition:opacity 130ms ease-out
+}
+#dock #scale:hover,#dock #scale:has(:focus-visible){opacity:1}
+@media(prefers-reduced-motion:reduce){#dock #scale{transition:none}}
+#scale button{font-size:18px;width:32px}
+#scale #percent{font-size:12px;width:54px;font-variant-numeric:tabular-nums}
+#work.gather #quick{opacity:1}
+#map{position:absolute;inset:0;z-index:10;background:#19191c}
+#map strong{margin-right:auto;font-weight:550}
+select{background:#29292c;border:1px solid #ffffff14;border-radius:7px;padding:4px 7px;color:inherit;font:inherit}
+#sheet{position:absolute;inset:42px 0 0;overflow:auto;padding:0 16px 28px;overscroll-behavior:contain}
+#sheet h3{font-size:12px;font-weight:500;color:#b8b8bf;margin:20px 0 10px}
+.group{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(124px,100%),1fr));gap:16px 12px}
+.item{position:relative;min-width:0}
+.item button:first-child{width:100%;display:grid;justify-items:start;grid-template-columns:100%;font-size:12px;gap:6px}
+.item span{overflow:hidden;text-overflow:ellipsis;max-width:100%;white-space:nowrap}
+.item canvas{display:block;width:100%;border-radius:7px}
+.item [aria-current]{color:#a6c5ff}
+.item .add{position:absolute;right:4px;top:4px;border-radius:6px;background:#17171abf;width:23px;height:23px;opacity:0;font-size:17px}
+.item:is(:hover,:focus-within) .add{opacity:1}
+@media(hover:none){.item .add{opacity:1}}
+
+/* A transparent overlay inside DSH's existing document pane. Leave pointer
+   input, native scrolling and the bottom zoom bar with the host by default. */
+:host([data-session-switcher]){position:absolute;inset:0;pointer-events:none;z-index:1}
+#work.native-tools{background:none;pointer-events:none}
+.native-tools #art{inset:0;pointer-events:none}
+.native-tools #art:has(.current){background:#161618}
+.native-tools #dock,.native-tools #dock:before{pointer-events:none}
+.native-tools #map,.native-tools #cardMenu{pointer-events:auto}
+
+.native-tools.session-copy #art{background:var(--surface)}
+.native-tools.session-copy #art:not([inert]),.native-tools.session-copy #scale{pointer-events:auto}
