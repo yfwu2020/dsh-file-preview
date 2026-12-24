@@ -8,7 +8,7 @@
 
 - 源码目录为 `/Users/yfwu2025/Desktop/Code/DSH/Plugins/dsh-file-preview`。先读本文件和同目录的 `README.md`。旧 HTML 原型和本地预览服务不参与插件运行。
 - DSH 桌面版安装目录 `~/.dsh/profiles/desktop/node_modules/@yfwu2020/dsh-file-preview` 在这台机器上是指向源码目录的符号链接。构建会更新安装目录的文件，正在运行的进程仍可能保留旧版。未替用户重启 DSH。
-- 已初始化 Git 并连接 `https://github.com/yfwu2020/dsh-file-preview`。当前安装包为 `yfwu2020-dsh-file-preview-0.1.32.tgz`，包含源码、构建产物、测试和说明。旧包名的 `yfwu2020-dsh-session-preview-0.1.31.tgz` 及更早的历史包保留为回滚基线，已被 `.gitignore` 忽略；后续发版用新版本号。
+- 已初始化 Git 并连接 `https://github.com/yfwu2020/dsh-file-preview`，`v0.1.32` 已发布为 [GitHub Release](https://github.com/yfwu2020/dsh-file-preview/releases/tag/v0.1.32)，附件为 `yfwu2020-dsh-file-preview-0.1.32.tgz`。本机 npm 登录态已失效（`npm whoami` 返回 401），尚未发布到 npm；旧包名的 `yfwu2020-dsh-session-preview-0.1.31.tgz` 及更早的历史包保留为回滚基线，已被 `.gitignore` 忽略；后续发版用新版本号。
 
 ## 已确定的产品行为
 
