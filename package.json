@@ -1,6 +1,6 @@
 {
   "name": "@yfwu2020/dsh-file-preview",
-  "version": "0.1.32",
+  "version": "0.1.33",
   "description": "DSH 文件预览：按会话顺序找回、预览和切换文件，支持侧栏卡片快切与全屏预览",
   "license": "MIT",
   "repository": {

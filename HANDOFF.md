@@ -1,6 +1,6 @@
 # DSH 文件预览 · 接手说明
 
-2026-12-24　｜　稳定基线 v0.1.32　｜　插件 `@yfwu2020/dsh-file-preview`
+2026-12-24　｜　稳定基线 v0.1.33　｜　插件 `@yfwu2020/dsh-file-preview`
 
 **接手第一步**　先在重启后的 DSH 中复测图片缩放和侧栏卡片切换。用户已确认前一阶段图片选中闪烁消失、卡顿暂时消失。最新两项图片交互已通过模拟测试，尚未收到用户对真机效果的确认。当前没有待开发的新功能。
 
@@ -8,7 +8,7 @@
 
 - 源码目录为 `/Users/yfwu2025/Desktop/Code/DSH/Plugins/dsh-file-preview`。先读本文件和同目录的 `README.md`。旧 HTML 原型和本地预览服务不参与插件运行。
 - DSH 桌面版安装目录 `~/.dsh/profiles/desktop/node_modules/@yfwu2020/dsh-file-preview` 在这台机器上是指向源码目录的符号链接。构建会更新安装目录的文件，正在运行的进程仍可能保留旧版。未替用户重启 DSH。
-- 已初始化 Git 并连接 `https://github.com/yfwu2020/dsh-file-preview`。`v0.1.32` 已发布为 [GitHub Release](https://github.com/yfwu2020/dsh-file-preview/releases/tag/v0.1.32)（附件为 `yfwu2020-dsh-file-preview-0.1.32.tgz`）和 npm 包 `@yfwu2020/dsh-file-preview@0.1.32`。旧包名的 `yfwu2020-dsh-session-preview-0.1.31.tgz` 及更早的历史包保留为回滚基线，已被 `.gitignore` 忽略；后续发版用新版本号。
+- 已初始化 Git 并连接 `https://github.com/yfwu2020/dsh-file-preview`。`v0.1.33` 已发布为 GitHub Release 与 npm 包 `@yfwu2020/dsh-file-preview@0.1.33`，发布由 `.github/workflows/publish.yml` 通过 npm Trusted Publishing（OIDC）完成。旧版本（包括 `@yfwu2020/dsh-file-preview@0.1.32` 和旧包名历史 `.tgz`）保留为回滚基线，`.tgz` 已被 `.gitignore` 忽略；后续发版用新版本号。
 
 ## 已确定的产品行为
 
@@ -51,7 +51,7 @@ cd "/Users/yfwu2025/Desktop/Code/DSH/Plugins/dsh-file-preview"
 npm run check
 ```
 
-检查会先构建，再执行 `tests/preview.test.mjs` 与 `tests/model.test.mjs`。v0.1.32 检查结果为 121 项通过、0 失败。本机的 `.local/` 存有临时测试页和日志，不随包分发。发版时同步更新 package.json、package-lock.json 和 README.md，再执行 `npm run check` 和 `npm pack --ignore-scripts`。
+检查会先构建，再执行 `tests/preview.test.mjs` 与 `tests/model.test.mjs`。v0.1.33 检查结果为 121 项通过、0 失败。本机的 `.local/` 存有临时测试页和日志，不随包分发。发版时同步更新 package.json、package-lock.json 和 README.md，再执行 `npm run check` 和 `npm pack --ignore-scripts`；npm 发布由 `.github/workflows/publish.yml` 在推送 `v*` 标签时通过 OIDC 自动完成，`workflow_dispatch` 可用于手动运行或在版本已发布时跳过发布。
 
 **真机验收顺序**
 

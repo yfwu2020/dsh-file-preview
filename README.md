@@ -2,7 +2,7 @@
 
 按会话顺序找回、预览和切换文件。支持全屏、侧栏卡片快切、文件总览，以及接入 DSH 原生查看器。
 
-DSH 插件，版本 0.1.32。按 DeepSeek Harness 0.3.0-rc.4 的客户端接口开发。构建产物位于 lib，源码仓库为 [yfwu2020/dsh-file-preview](https://github.com/yfwu2020/dsh-file-preview)。在 DSH 插件管理中填写 `@yfwu2020/dsh-file-preview@0.1.32`，或从 [v0.1.32 Release](https://github.com/yfwu2020/dsh-file-preview/releases/tag/v0.1.32) 下载 `yfwu2020-dsh-file-preview-0.1.32.tgz` 后通过本地插件安装入口选择该包。加载后可从会话内文件或侧边栏新标签页的「文件预览」进入。
+DSH 插件，版本 0.1.33。按 DeepSeek Harness 0.3.0-rc.4 的客户端接口开发。构建产物位于 lib，源码仓库为 [yfwu2020/dsh-file-preview](https://github.com/yfwu2020/dsh-file-preview)。在 DSH 插件管理中填写 `@yfwu2020/dsh-file-preview@0.1.33`，或从 [v0.1.33 Release](https://github.com/yfwu2020/dsh-file-preview/releases/tag/v0.1.33) 下载 `yfwu2020-dsh-file-preview-0.1.33.tgz` 后通过本地插件安装入口选择该包。加载后可从会话内文件或侧边栏新标签页的「文件预览」进入。
 
 ## 操作
 
