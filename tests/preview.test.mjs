@@ -1474,14 +1474,16 @@ test('an abandoned HTML read cannot start a script after switching away',async t
   assert.equal(root().querySelector('.current .paper').textContent,'input.txt')
 })
 
-test('fullscreen keeps themed glass on the same unanimated dialog during rapid navigation',async t=>{
+test('fullscreen keeps glass behind the scrolling document during navigation and theme changes',async t=>{
   const {d,w,root,point,space}=harness(t,filesForSwitching())
   point(d.querySelector('span'));space()
   await wait()
   const r=root(),dialog=r.querySelector('dialog'),stage=r.getElementById('stage')
   const css=[...r.querySelectorAll('style')].map(el=>el.textContent).join('\n')
-  assert.match(css,/dialog\s*\{[^}]*background:color-mix\([^}]*--preview-bg[^}]*transparent\)[^}]*backdrop-filter:blur\(\d+px\)/)
-  assert.match(css,/prefers-reduced-transparency:reduce[^}]*backdrop-filter:none/)
+  assert.match(css,/dialog::backdrop\s*\{[^}]*background:color-mix\([^}]*--preview-bg[^}]*transparent\)[^}]*backdrop-filter:blur\(\d+px\)/)
+  assert.match(css,/dialog::backdrop\s*\{[^}]*opacity:inherit/)
+  assert.match(css,/prefers-reduced-transparency:reduce[^{]*\{\s*dialog::backdrop\s*\{[^}]*backdrop-filter:none/)
+  assert.doesNotMatch(css,/dialog\s*\{[^}]*backdrop-filter:/)
   assert.doesNotMatch(css,/dialog\s*\{[^}]*animation:/)
   assert.doesNotMatch(css,/#viewer\s*\{[^}]*(?:backdrop-filter|background:)/)
   for(const mode of ['dark','light']){

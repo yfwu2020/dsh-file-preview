@@ -1,23 +1,23 @@
 *{box-sizing:border-box}
 :host{font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#efeff1;color-scheme:dark}
 dialog{position:fixed;inset:0;margin:0;max-width:none;max-height:none;width:100%;height:100%;padding:0;border:0;color:inherit;overflow:visible}
-/* Keep the glass on the persistent modal, outside the animated viewer and panels. */
-dialog::backdrop{background:transparent}
+/* Keep blur outside the scrolling document and inherit the modal fades. */
+dialog{background:transparent}
+dialog::backdrop{background:var(--preview-bg,#030304);opacity:inherit}
 @media(prefers-reduced-motion:no-preference){
   @starting-style{dialog[open]{opacity:0}}
   dialog[open]{transition:opacity .19s ease-out}
   dialog.entering :is(.toolbar,#rail,#exitTip){animation:fade .13s .26s backwards}
 }
-dialog{background:var(--preview-bg,#030304)}
 @supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
-  dialog{
+  dialog::backdrop{
     background:color-mix(in srgb,var(--preview-bg,#030304) 78%,transparent);
     -webkit-backdrop-filter:blur(26px);
     backdrop-filter:blur(26px)
   }
 }
 @media(prefers-reduced-transparency:reduce){
-  dialog{background:var(--preview-bg,#030304);-webkit-backdrop-filter:none;backdrop-filter:none}
+  dialog::backdrop{background:var(--preview-bg,#030304);-webkit-backdrop-filter:none;backdrop-filter:none}
 }
 [hidden]{display:none!important}
 .meta,.toolbar,.tools{display:flex;align-items:center}
