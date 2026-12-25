@@ -1,8 +1,23 @@
-# README 主视觉源文件
+# README 视觉素材源文件
 
 - [`hero-layout.svg`](./hero-layout.svg)：深色排版底图，使用纯 SVG 保存标题、标签和预览窗边框。
-- [`screens/`](./screens)：2026-12-25 在 DeepSeek Harness 桌面版中，由 Computer Use 从全新只读示例会话采集的真实全屏预览截图。截图只包含插件界面与原创示例素材，不含个人路径。
-- [`hero.webp`](../hero.webp)：静态回退图，采用 Markdown 示例帧。
-- [`hero.gif`](../hero.gif)：1200 × 832、8 秒、20 FPS 的循环演示，依次展示图片、Markdown、代码、HTML 和 3D 模型 5 个真实预览状态。
+- [`screens/`](./screens)：2026-12-25 在 DeepSeek Harness 桌面版中，从「深空图鉴」只读示例会话得到的真实全屏截图。截图只包含插件界面与示例素材，不含个人路径；`07-orbit-knot.jpg` 已更新为最终低多边形模型的真实录屏帧。
+- [`hero.webp`](../hero.webp)：静态回退图，采用南极光示例帧。
+- [`hero.gif`](../hero.gif)：1080 × 749、4.60 秒、25 FPS 的循环主视觉，依次展示南极光、宇宙悬崖、深空观测手记、交互式 HTML 网页与 3D 环结模型；每个状态停留 0.8 秒，以 0.12 秒交叉淡入切换。
+- [`demo-open.gif`](../demo-open.gif)：840 × 473、19.84 秒、25 FPS、496 帧。在会话中悬停 `aurora-australis.jpg` 按 Space 全屏展开；依次浏览南极光、宇宙悬崖、创生之柱与深空观测手记，滚动查看 `render-orbit.js` 和带动态星空的 `deep-field.html`，再拖动旋转 `orbit-knot.obj`，最后按 Esc 回到会话。
+- [`demo-cards.gif`](../demo-cards.gif)：480 × 602、8.84 秒、25 FPS、221 帧。完整右侧面板内，侧栏卡片扇形展开；真实指针沿扇形滑过，背景预览依次切到深空观测手记、创生之柱与宇宙悬崖，再回到创生之柱并单击该卡片，扇形收拢后停在竖图。
+- [`demo-sidebar.gif`](../demo-sidebar.gif)：480 × 602、11.56 秒、25 FPS、289 帧。完整右侧面板内，最近两份文件往返、避开叠卡热区连续点击缩放条 `+`（40% → 48% → 58% → 70%）并点击百分比恢复到适应窗口（40%）。
+- [`demo-overview.gif`](../demo-overview.gif)：480 × 602、9.20 秒、25 FPS、230 帧。完整右侧面板内，文件总览先按轮次展示七个文件，展开分组下拉并选择「按类型」，再点选 `cosmic-cliffs.jpg` 缩略图显示宇宙悬崖宽图。
+- [`demo-formats.gif`](../demo-formats.gif)：840 × 473、11.04 秒、25 FPS、276 帧。全屏依次浏览南极光、宇宙悬崖、创生之柱、深空观测手记、`render-orbit.js` 与 `deep-field.html`。
+- [`demo-3d.gif`](../demo-3d.gif)：840 × 473、6.84 秒、25 FPS、171 帧。`orbit-knot.obj` 最终低多边形环结模型的真实鼠标拖动旋转。
+- [`thumb-cards.gif`](../thumb-cards.gif)、[`thumb-sidebar.gif`](../thumb-sidebar.gif)、[`thumb-overview.gif`](../thumb-overview.gif)：210 × 263、25 FPS，时长分别与上方对应的完整版相同（8.84 / 11.56 / 9.20 秒）。由完整版等比缩小，未裁切内容，供 README 的三列缩略表格使用；点击缩略图打开完整版 GIF。
 
-重新生成时，将 `hero-layout.svg` 渲染为 1200 × 832 底图，再把 `screens/` 中的截图等比缩放并放入底图的预览窗口，输出静态图及循环 GIF。
+功能演示 GIF 均由真实的 macOS 桌面录屏（3840 × 2160、30 fps、H.264，含系统真实光标）重采样为 25 FPS 后直接合成；没有逐帧拼装界面，也没有叠加底部说明条。侧栏三段统一裁切**完整的右侧预览面板**（原始录屏 `x=2224..3840, y=132..2160`，即 808 × 1014 CSS 像素），只去除顶部标签栏与机器路径栏、左侧会话列表，保留完整面板宽度与对称留白，让分组下拉菜单、全部七张卡片、最右侧文件和缩放后的图片都不再被裁掉。打开流程与全屏段落保留整窗的 16:9 画面，只含「深空图鉴」演示会话。侧栏三段（卡片、往返缩放、总览）均由真实系统鼠标与键盘事件驱动的自动化脚本完成，指针移动与操作同步并直接录进画面；没有隐私路径。主视觉同样以 25 FPS 输出，1200 × 832 排版源等比输出为 1080 × 749，外缘统一为底图自身的深色以保持 GIF 差分透明正常工作。
+
+README 正文中的图片均使用标准 Markdown 图片语法（`![说明](./assets/readme/….gif)`）和仓库内相对路径，不使用原始 HTML 的 `img` 标签或居中容器：DSH 侧栏的 Markdown 预览器以 `html: false` 渲染，原始 HTML 会直接显示成文字，标准 Markdown 图片才能被侧栏解析并加载为可播放的 GIF。侧栏三段用一张三列等宽的 Markdown 表格承载 210px 缩略 GIF（每个单元格还链接完整版 GIF），GitHub 与侧栏都能整齐显示；宽度由缩略 GIF 的源文件尺寸决定，不要改回 HTML 尺寸属性。
+
+## 示例照片来源
+
+- 南极光：[NASA, *Aurora Australis From ISS*](https://commons.wikimedia.org/wiki/File:Aurora_Australis_From_ISS.JPG)，公有领域。
+- 宇宙悬崖：[NASA / ESA / CSA / STScI, *NASA’s Webb Reveals Cosmic Cliffs, Glittering Landscape of Star Birth*](https://commons.wikimedia.org/wiki/File:NASA%E2%80%99s_Webb_Reveals_Cosmic_Cliffs,_Glittering_Landscape_of_Star_Birth.jpg)，Wikimedia Commons 标注为公有领域。
+- 创生之柱：[NASA / ESA / CSA / STScI, *Pillars of Creation (NIRCam Image)*](https://commons.wikimedia.org/wiki/File:Pillars_of_Creation_%28NIRCam_Image%29.jpg)，Wikimedia Commons 标注为公有领域。
