@@ -1,0 +1,33 @@
+# 开发与验证
+
+本页面向修改源码或发布版本的人；安装和使用请看 [README](../README.md)。
+
+## 环境与命令
+
+使用 Node.js 24。在项目目录执行：
+
+```sh
+npm ci --legacy-peer-deps
+npm run check
+npm pack --ignore-scripts
+```
+
+`npm run check` 会先构建，再运行 `tests/preview.test.mjs` 与 `tests/model.test.mjs`。构建产物在 `lib/`，不要手改；`src/` 是源码入口。推送 `v*` 标签时，`.github/workflows/publish.yml` 会执行同样的检查，并通过 npm Trusted Publishing 发布尚未发布的版本；也支持手动触发。
+
+## 源码入口
+
+- [`src/client.js`](../src/client.js)：注册客户端、快捷键和侧边栏槽位。
+- [`src/session.js`](../src/session.js)：按会话收集文件；[`src/navigation.js`](../src/navigation.js)、[`src/recovery.js`](../src/recovery.js) 处理打开路径与恢复。
+- [`src/content.js`](../src/content.js)、[`src/render-text.js`](../src/render-text.js)、[`src/quick-source.js`](../src/quick-source.js)、[`src/sidebar-code.js`](../src/sidebar-code.js)：读取与渲染内容。
+- [`src/viewer.js`](../src/viewer.js)、[`src/origin.js`](../src/origin.js)：全屏预览与原位展开；[`src/theme.js`](../src/theme.js) 和样式文件负责主题。
+- [`src/sidebar.js`](../src/sidebar.js)、[`src/fan.js`](../src/fan.js)：侧栏卡片运动、命中与文件总览。
+- [`src/shared-preview.js`](../src/shared-preview.js)、[`src/promotion.js`](../src/promotion.js)、[`src/stage.js`](../src/stage.js)、[`src/handoff.js`](../src/handoff.js)：侧栏渲染器、窗格交接、回退与菜单。
+- [`src/resources.js`](../src/resources.js)、[`src/interactive-html.js`](../src/interactive-html.js)、[`src/fit-html.js`](../src/fit-html.js)、[`src/native-html.js`](../src/native-html.js)：受限本地资源、HTML 沙箱与宽度适配。
+- [`src/pdf.js`](../src/pdf.js)、[`src/model.js`](../src/model.js)、[`src/model-data.js`](../src/model-data.js)、[`src/picture-viewer.js`](../src/picture-viewer.js)：PDF、3D 与图片查看器。
+- [`src/index.js`](../src/index.js)：宿主入口。
+
+## 验证范围
+
+测试在 jsdom 中加载编译产物，以模拟会话服务、React 槽位和画布检查行为。真实 DSH 仍需核验插件加载、不同文件权限、网页及 PDF 渲染、3D 显示、触控板手感和窗口缩放。
+
+发布新版本时，同步更新 `package.json`、`package-lock.json` 与 `README.md` 中的版本号、安装命令和 Release 链接，再执行 `npm run check`。

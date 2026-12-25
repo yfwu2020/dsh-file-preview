@@ -7,6 +7,21 @@ export function fittedWidth(im,box){
     (box.clientHeight-gutter)*im.naturalWidth/im.naturalHeight)
 }
 
+// Wheel zoom is an explicit gesture. Apple keyboards use Command, Windows
+// (and other keyboards) use Control. Read this per event so tests and a
+// platform switch never depend on a cached value.
+export function zoomModifier(){
+  const nav=globalThis.navigator
+  const name=nav?.userAgentData?.platform||nav?.platform||nav?.userAgent||''
+  return /mac|ios|iphone|ipad|ipod/i.test(name)?'metaKey':'ctrlKey'
+}
+export function isZoomWheel(event){
+  return Boolean(event?.[zoomModifier()])&&!event.altKey&&!event.shiftKey
+}
+export function zoomWheelLabel(){
+  return zoomModifier()==='metaKey'?'⌘':'Ctrl'
+}
+
 // The native viewer measures its scrollport for both layout and the zoom
 // percentage. Constrain that same measurement only while auto-fit is on.
 // Leave the native image, its drag handlers and manual zoom preferences alone.
@@ -93,7 +108,7 @@ export function bindPhotoZoom(image,panel,signal){
   }
   image.addEventListener('wheel',event=>{
     const {deltaY,deltaX,deltaMode}=event
-    if(!deltaY||Math.abs(deltaX)>Math.abs(deltaY)||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return
+    if(!deltaY||Math.abs(deltaX)>Math.abs(deltaY)||!isZoomWheel(event))return
     event.preventDefault()
     const pixels=deltaY*(deltaMode===1?32:deltaMode===2?160:1)
     const next=Math.max(.25,Math.min(16,scale*Math.exp(clamp(-pixels*.002,.4))))

@@ -332,7 +332,16 @@ test('fullscreen wheel anchors the photo, drag pans, blank flips and another fil
   const wheel=(deltaY,opts={})=>img.dispatchEvent(new w.WheelEvent('wheel',{
     deltaY,clientX:650,clientY:210,cancelable:true,bubbles:true,...opts}))
   const pose=()=>img.style.transform.match(/-?[\d.]+/g).map(Number).slice(1)
-  assert.equal(wheel(-100),false)
+  // Plain wheel never activates zoom and is left for the host.
+  assert.equal(wheel(-100),true)
+  assert.equal(img.style.transform,'')
+  assert.equal(wheel(-100,{metaKey:true}),true)
+  assert.equal(img.style.transform,'')
+  assert.equal(wheel(-100,{ctrlKey:true,altKey:true}),true)
+  assert.equal(wheel(-100,{ctrlKey:true,shiftKey:true}),true)
+  assert.equal(img.style.transform,'')
+  assert.match(r.getElementById('exitTip').textContent,/图片上 Ctrl \+ 滚轮缩放/)
+  assert.equal(wheel(-100,{ctrlKey:true}),false)
   const [x,y,,scale]=pose()
   assert.ok(scale>1)
   assert.ok(Math.abs(x+200*scale-200)<.001)
@@ -341,8 +350,11 @@ test('fullscreen wheel anchors the photo, drag pans, blank flips and another fil
   assert.equal(panel.style.getPropertyValue('--photo-width'),'800px')
   assert.equal(panel.style.getPropertyValue('--photo-height'),'400px')
   assert.equal(r.getElementById('name').textContent,'middle.png')
-  assert.equal(wheel(100,{ctrlKey:true}),true)
-  assert.equal(wheel(-10,{deltaX:30}),true)
+  // Releasing the modifier or the wrong modifier only scrolls, never zooms.
+  assert.equal(wheel(100),true)
+  assert.equal(wheel(100,{metaKey:true}),true)
+  assert.equal(pose()[3],scale)
+  assert.equal(wheel(-10,{deltaX:30,ctrlKey:true}),true)
   assert.equal(pose()[3],scale)
   img.setPointerCapture=()=>{}
   img.dispatchEvent(new w.MouseEvent('pointerdown',{clientX:90,clientY:110}))
@@ -352,12 +364,14 @@ test('fullscreen wheel anchors the photo, drag pans, blank flips and another fil
   img.dispatchEvent(new w.MouseEvent('dblclick',{bubbles:true}))
   assert.equal(img.style.transform,'')
   assert.equal(panel.classList.contains('photo-zoom'),false)
-  assert.equal(wheel(3,{deltaMode:1}),false)
+  assert.equal(wheel(3,{deltaMode:1}),true)
+  assert.equal(img.style.transform,'')
+  assert.equal(wheel(3,{deltaMode:1,ctrlKey:true}),false)
   assert.ok(pose()[3]<1)
   flipWheel(w,root)
   await wait()
   assert.equal(r.getElementById('name').textContent,'end.md')
-  assert.equal(wheel(90),true)
+  assert.equal(wheel(90,{ctrlKey:true}),true)
   cells[1].click()
   await wait()
   assert.equal(r.querySelector('#stage .current img').style.transform,'')
@@ -379,7 +393,10 @@ test('small portrait grows to its fitted boundary, then zooms inside it across r
   Object.defineProperties(img,{naturalWidth:{value:150},naturalHeight:{value:300}})
   stage().getBoundingClientRect=panel.getBoundingClientRect=()=>({left:0,top:0,width:900,height:600})
   const zoom=()=>img.dispatchEvent(new w.WheelEvent('wheel',{
+    deltaY:-200,clientX:400,clientY:240,cancelable:true,bubbles:true,ctrlKey:true}))
+  img.dispatchEvent(new w.WheelEvent('wheel',{
     deltaY:-200,clientX:400,clientY:240,cancelable:true,bubbles:true}))
+  assert.equal(img.style.transform,'')
   zoom()
   assert.match(img.style.transform,/translate3d\(0px,0px,0\) scale\(1\./)
   assert.ok(!panel.classList.contains('photo-zoom'))
@@ -393,6 +410,37 @@ test('small portrait grows to its fitted boundary, then zooms inside it across r
   assert.equal(panel.style.getPropertyValue('--photo-height'),'500px')
   img.dispatchEvent(new w.MouseEvent('dblclick',{bubbles:true}))
   assert.ok(!panel.classList.contains('photo-zoom'))
+  space()
+})
+test('fullscreen image wheel zoom follows Command on macOS and updates the hint',async t=>{
+  const {w,d,point,space,root}=harness(t,filesForSwitching())
+  Object.defineProperty(w.navigator,'platform',{value:'MacIntel',configurable:true})
+  point(d.querySelector('span'));space()
+  const r=root()
+  r.querySelectorAll('.thumb')[1].click()
+  await wait()
+  const img=r.querySelector('#stage .current img.hero'),panel=img.parentNode
+  panel.getBoundingClientRect=()=>({left:50,top:10,width:800,height:600})
+  panel.parentElement.getBoundingClientRect=panel.getBoundingClientRect
+  Object.defineProperties(img,{naturalWidth:{value:1600},naturalHeight:{value:800}})
+  const wheel=(deltaY,opts={})=>img.dispatchEvent(new w.WheelEvent('wheel',{
+    deltaY,clientX:650,clientY:210,cancelable:true,bubbles:true,...opts}))
+  const scale=()=>Number(img.style.transform.match(/scale\(([\d.]+)\)/)?.[1]||0)
+  assert.match(r.getElementById('exitTip').textContent,/图片上 ⌘ \+ 滚轮缩放/)
+  // Command zooms; a bare scroll, trackpad pinch/Ctrl or Option does not.
+  assert.equal(wheel(-100),true)
+  assert.equal(wheel(-100,{ctrlKey:true}),true)
+  assert.equal(wheel(-100,{metaKey:true,altKey:true}),true)
+  assert.equal(scale(),0)
+  assert.equal(wheel(-100,{metaKey:true}),false)
+  const zoomed=scale()
+  assert.ok(zoomed>1)
+  assert.equal(wheel(100,{ctrlKey:true}),true)
+  assert.equal(scale(),zoomed)
+  assert.equal(wheel(100,{metaKey:true,shiftKey:true}),true)
+  assert.equal(scale(),zoomed)
+  assert.equal(wheel(100,{metaKey:true}),false)
+  assert.ok(scale()<zoomed)
   space()
 })
 test('wheel keeps the last picture until decoding, ignores late frames and preserves scroll on return',async t=>{
@@ -1685,6 +1733,45 @@ test('consecutive image selections fit the incoming panel and retain manual zoom
   assert.equal(width(),656)
 })
 
+test('plugin sidebar photo zooms with Command + wheel on macOS, anchored at the pointer',async t=>{
+  const {w,mount,tabHost}=harness(t,filesForSwitching())
+  Object.defineProperty(w.navigator,'platform',{value:'MacIntel',configurable:true})
+  Object.defineProperties(w.HTMLImageElement.prototype,{
+    naturalWidth:{value:1600,configurable:true},naturalHeight:{value:800,configurable:true}
+  })
+  mount('2/user/message/0')
+  await wait()
+  const root=tabHost.shadowRoot,art=root.getElementById('art')
+  const image=art.querySelector('.current img.hero'),panel=image.parentNode
+  const width=()=>parseFloat(image.style.getPropertyValue('--size'))
+  assert.equal(width(),656)
+  panel.getBoundingClientRect=()=>({left:0,top:0,width:680,height:600})
+  image.getBoundingClientRect=function(){
+    const w=parseFloat(this.style.getPropertyValue('--size'))
+    const left=w<=656?(680-w)/2:12-panel.scrollLeft
+    return {left,top:0,width:w,height:w/2,right:left+w,bottom:w/2}
+  }
+  const wheel=(deltaY,opts={})=>panel.dispatchEvent(new w.WheelEvent('wheel',{
+    deltaY,clientX:200,clientY:150,cancelable:true,bubbles:true,...opts}))
+  // A bare wheel and Control never change the photo on macOS.
+  assert.equal(wheel(-100),true)
+  assert.equal(wheel(-100,{ctrlKey:true}),true)
+  assert.equal(width(),656)
+  // Command + wheel enlarges around the pointer instead of the panel corner.
+  assert.equal(wheel(-100,{metaKey:true}),false)
+  const zoomed=width()
+  assert.ok(zoomed>656)
+  assert.ok(panel.scrollLeft>0)
+  assert.ok(Math.abs(image.getBoundingClientRect().left+(200-12)*zoomed/656-200)<.01)
+  assert.equal(root.getElementById('percent').textContent,Math.round(100*zoomed/1600)+'%')
+  assert.equal(wheel(100,{ctrlKey:true}),true)
+  assert.equal(width(),zoomed)
+  assert.equal(wheel(100,{metaKey:true}),false)
+  assert.ok(width()<zoomed)
+  root.getElementById('percent').click()
+  assert.equal(width(),656)
+})
+
 test('native image viewport responds to late decoding, pane resize, manual zoom, and replacement',async t=>{
   const {w,mountNative,cleanup}=harness(t)
   const sizes=new Map()
@@ -1898,6 +1985,69 @@ test('direct sidebar opens keep zoom, fit, resource identity, theme and refresh'
   render(1);await wait()
   assert.deepEqual(calls,[['other id','/demo/one two.jpg'],['other id','/demo/one two.jpg']])
   assert.deepEqual(status,['file1','file2'])
+})
+async function sharedPhoto(t,platform){
+  const env=harness(t)
+  const {w,definitions,slots,tabHost,workspace}=env
+  Object.defineProperty(w.navigator,'platform',{value:platform,configurable:true})
+  const def=definitions.find(d=>d.extensions.includes('jpg'))
+  workspace.readBytes=()=>({ok:true,value:{version:'v1',data:new Uint8Array([0])}})
+  slots[def.id]({
+    resourceAddress:'dsh-resource://file/session/id//demo/photo.jpg',
+    useTabInfo:()=>({tab:{signal:new w.AbortController().signal}}),
+    content:{kind:'renderer',revision:1,loaded(){},failed(){}}
+  })
+  await wait()
+  const root=tabHost.shadowRoot
+  const image=root.querySelector('img.hero'),panel=image.closest('.panel')
+  Object.defineProperties(image,{naturalWidth:{value:1600},naturalHeight:{value:800}})
+  image.dispatchEvent(new w.Event('load'))
+  return {...env,root,image,panel,width:()=>parseFloat(image.style.getPropertyValue('--size'))}
+}
+test('sidebar image wheel zoom requires Control on Windows and never scales a bare wheel',async t=>{
+  const {w,root,panel,width}=await sharedPhoto(t,'Win32')
+  const percent=()=>root.getElementById('percent').textContent
+  const wheel=(deltaY,opts={})=>panel.dispatchEvent(new w.WheelEvent('wheel',{
+    deltaY,clientX:200,clientY:120,cancelable:true,bubbles:true,...opts}))
+  assert.equal(width(),656)
+  assert.equal(percent(),'41%')
+  // Plain wheel stays available to the scroll container and never zooms.
+  assert.equal(wheel(-100),true)
+  assert.equal(wheel(-100,{metaKey:true}),true)
+  assert.equal(wheel(-100,{ctrlKey:true,altKey:true}),true)
+  assert.equal(wheel(-100,{ctrlKey:true,shiftKey:true}),true)
+  assert.equal(width(),656)
+  assert.equal(percent(),'41%')
+  assert.equal(wheel(-100,{ctrlKey:true}),false)
+  const zoomed=width()
+  assert.ok(zoomed>656)
+  assert.equal(percent(),Math.round(100*zoomed/1600)+'%')
+  // Releasing Control or using another modifier only scrolls the zoomed photo.
+  assert.equal(wheel(100),true)
+  assert.equal(wheel(100,{metaKey:true}),true)
+  assert.equal(width(),zoomed)
+  assert.equal(wheel(100,{ctrlKey:true}),false)
+  assert.ok(width()<zoomed)
+  panel.dispatchEvent(new w.MouseEvent('dblclick',{bubbles:true}))
+  assert.equal(width(),656)
+  assert.equal(percent(),'41%')
+})
+test('sidebar image wheel zoom uses Command on macOS',async t=>{
+  const {w,panel,width}=await sharedPhoto(t,'MacIntel')
+  const wheel=(deltaY,opts={})=>panel.dispatchEvent(new w.WheelEvent('wheel',{
+    deltaY,clientX:200,clientY:120,cancelable:true,bubbles:true,...opts}))
+  assert.equal(width(),656)
+  assert.equal(wheel(-100),true)
+  assert.equal(wheel(-100,{ctrlKey:true}),true)
+  assert.equal(wheel(-100,{metaKey:true,altKey:true}),true)
+  assert.equal(width(),656)
+  assert.equal(wheel(-100,{metaKey:true}),false)
+  const zoomed=width()
+  assert.ok(zoomed>656)
+  assert.equal(wheel(100,{ctrlKey:true}),true)
+  assert.equal(width(),zoomed)
+  assert.equal(wheel(100,{metaKey:true}),false)
+  assert.ok(width()<zoomed)
 })
 test('failed shared document read exposes recovery and retry in the native tab',async t=>{
   const {definitions,slots,tabHost,workspace,cleanup}=harness(t)

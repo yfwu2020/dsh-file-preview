@@ -587,7 +587,7 @@ grip.onpointerleave=e=>{
   if(!cardMenu.contains(e.target)&&!grip.contains(e.target)&&!quick.contains(e.target)&&mode)finish()
  },true)
 work.addEventListener('wheel',e=>{
- if(!mode||e.ctrlKey)return;e.preventDefault();if(ptr!==null)return;if(!cardMenu.hidden)dismissAction();resetAim();
+ if(!mode||e.ctrlKey||e.metaKey)return;e.preventDefault();if(ptr!==null)return;if(!cardMenu.hidden)dismissAction();resetAim();
  const delta=abs(e.deltaX)>abs(e.deltaY)?e.deltaX:e.deltaY;
  if(performance.now()-wheelTime>170||delta*wheel<0)wheel=0;
  wheelTime=performance.now();wheel+=delta*(e.deltaMode?80:1);

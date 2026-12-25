@@ -7,6 +7,7 @@ import reading from './reading.css'
 import html from './viewer.html'
 import {make,details,createReader,thumb} from './content.js'
 import {createStage} from './stage.js'
+import {zoomWheelLabel} from './image-fit.js'
 export function openViewer({ctx,id,files,initial,origin,onSide,onNative,onClose}){
  const host=make('div')
  const root=host.attachShadow({mode:'open'})
@@ -82,7 +83,7 @@ function highlight(i){
  const motion=originMotion(modal,origin,files[initial].id,reduceMotion,dispose)
  const tip=$('exitTip'),defaultTip=tip.textContent
  const present=createStage(stage,read,f=>handoff(f,onNative),signal,{fullscreen:true,onShow(file,panel){
-   tip.textContent=panel.querySelector('img.hero')?'图片上滚轮缩放　·　双击复位　·　空白处滚轮翻页　·　空格退出':
+   tip.textContent=panel.querySelector('img.hero')?'图片上 '+zoomWheelLabel()+' + 滚轮缩放　·　双击复位　·　空白处滚轮翻页　·　空格退出':
      panel.querySelector('.model')?'拖动旋转　·　滚轮缩放　·　双击复位　·　空格退出':defaultTip
    motion.show(file,panel)
  }})

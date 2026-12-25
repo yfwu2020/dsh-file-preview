@@ -5,7 +5,7 @@ import {decorateMarkdown} from './resources.js'
 import {createReader,make,mountPanel} from './content.js'
 import {classify,resolvePath,sessionDirectory} from './session.js'
 import {bindTheme} from './theme.js'
-import {fittedWidth} from './image-fit.js'
+import {fittedWidth,isZoomWheel} from './image-fit.js'
 import {quickSource} from './quick-source.js'
 import {renderText} from './render-text.js'
 import base from './preview.css'
@@ -98,7 +98,7 @@ function imageTools(root,panel,image,signal){
   image.addEventListener('load',()=>zoom(),{signal})
   panel.addEventListener('dblclick',()=>zoom(0),{signal})
   panel.addEventListener('wheel',e=>{
-    if(!e.deltaY)return
+    if(!e.deltaY||!isZoomWheel(e))return
     e.preventDefault()
     zoom(Math.exp(Math.max(-.4,Math.min(.4,-e.deltaY*.002))),e)
   },{passive:false,signal})

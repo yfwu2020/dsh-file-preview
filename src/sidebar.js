@@ -1,5 +1,5 @@
 import {currentImage,claim,panelData} from './promotion.js'
-import {fittedWidth} from './image-fit.js'
+import {fittedWidth,isZoomWheel} from './image-fit.js'
 import {holdPanel} from './handoff.js'
 import {navigation} from './navigation.js'
 import {bindTheme,statusFor} from './theme.js'
@@ -147,7 +147,7 @@ export function mountSidebar({host,ctx,id,files,state,onNative,onPreview,onNew,o
     swap.disabled=i<0||i===active
     swap.title=swap.disabled?'暂无上一份文件':'切回 '+files[i].name+'  ( ` )'
   }
-  function zoom(delta,panel=art.querySelector('.current')){
+  function zoom(delta,panel=art.querySelector('.current'),event){
     if(art.hidden||delta!==undefined&&art.hasAttribute('aria-busy'))return
     const im=panel?.querySelector('img.hero')
     const width=fittedWidth(im,art)
@@ -157,9 +157,23 @@ export function mountSidebar({host,ctx,id,files,state,onNative,onPreview,onNew,o
     if(delta===0)scales.delete(key)
     if(delta)scales.set(key,Math.max(Math.min(.001,fit),Math.min(5,(scales.get(key)??fit)*delta)))
     const scale=scales.get(key)??fit
+    const before=im.getBoundingClientRect()
     im.style.setProperty('--size',im.naturalWidth*scale+'px')
     $('percent').textContent=Math.round(scale*100)+'%'
+    if(event&&delta&&before.width){
+      const after=im.getBoundingClientRect()
+      panel.scrollLeft+=after.left+(event.clientX-before.left)*after.width/before.width-event.clientX
+      panel.scrollTop+=after.top+(event.clientY-before.top)*after.height/before.height-event.clientY
+    }
   }
+  art.addEventListener('wheel',e=>{
+    if(!e.deltaY||!isZoomWheel(e))return
+    const panel=art.querySelector('.current')
+    if(!panel?.contains(e.target)||!panel.querySelector('img.hero'))return
+    e.preventDefault()
+    e.stopPropagation()
+    zoom(Math.exp(Math.max(-.4,Math.min(.4,-e.deltaY*.002))),panel,e)
+  },{passive:false,signal})
   art.addEventListener('load',event=>{
     const panel=event.target.closest('.current')
     if(panel)zoom(undefined,panel)

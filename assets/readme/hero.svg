@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="404" viewBox="0 0 1200 404"
+     role="img" aria-labelledby="heroTitle heroDesc"
+     font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">
+  <title id="heroTitle">DSH 文件预览工作流示意</title>
+  <desc id="heroDesc">左侧文字写着“文件就在会话里。按顺序，直接看见。”，并标明 SPACE 可原位展开、Esc 收起。右侧是一扇文件预览窗：纵向缩略图轨按会话顺序排列，当前打开的 README.md 在中央以暖色纸张呈现，底部提示可点击缩略图切换、滚动空白处翻页。</desc>
+
+  <rect width="1200" height="404" rx="28" fill="#111318"/>
+
+  <g id="pitch">
+    <rect x="64" y="52" width="38" height="4" rx="2" fill="#A6C5FF"/>
+    <text x="64" y="95" font-size="19" font-weight="600" fill="#A6C5FF" letter-spacing="2">DSH · 会话文件预览</text>
+    <text x="64" y="164" font-size="56" font-weight="700" fill="#F6F3EC">文件就在会话里。</text>
+    <text x="64" y="230" font-size="56" font-weight="700" fill="#F6F3EC">按顺序，<tspan fill="#A6C5FF">直接看见。</tspan></text>
+    <text x="64" y="278" font-size="22" fill="#B7BECD">图片、文档、代码、网页、PDF 和 3D 模型</text>
+
+    <rect x="64" y="340" width="112" height="44" rx="11" fill="#1B1F2A" stroke="#323A4D"/>
+    <text x="120" y="370" text-anchor="middle"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="18" font-weight="600" fill="#A6C5FF" letter-spacing="1.2">SPACE</text>
+    <text x="196" y="370" font-size="22" font-weight="600" fill="#F6F3EC">原位展开</text>
+    <text x="306" y="369" font-size="20" fill="#8F98AA">· Esc 收起</text>
+  </g>
+
+  <g id="preview-window">
+    <rect x="646" y="38" width="490" height="326" rx="22" fill="#1A1D25" stroke="#303647" stroke-width="1.5"/>
+
+    <g id="window-toolbar">
+      <text x="670" y="72"
+            font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+            font-size="18" fill="#A6C5FF">2 / 5</text>
+      <circle cx="730" cy="65" r="2.2" fill="#566078"/>
+      <text x="746" y="72" font-size="20" font-weight="600" fill="#EEF1F7">README.md</text>
+      <g transform="translate(1080 54)" fill="none" stroke="#8F98AA" stroke-width="1.6" stroke-linejoin="round">
+        <rect x="0" y="0" width="24" height="20" rx="4"/>
+        <path d="M15 0v20"/>
+      </g>
+      <path d="M670 88h442" stroke="#2D3342" stroke-width="1"/>
+    </g>
+
+    <g id="thumbnail-rail">
+      <rect x="662" y="99" width="58" height="243" rx="16" fill="#141821" stroke="#273041"/>
+      <rect x="657" y="166" width="3" height="24" rx="1.5" fill="#A6C5FF"/>
+
+      <g id="rail-code">
+        <rect x="674" y="110" width="34" height="34" rx="8" fill="#2E3952"/>
+        <text x="691" y="132" text-anchor="middle"
+              font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+              font-size="14" font-weight="600" fill="#C9D8FF">{ }</text>
+      </g>
+
+      <g id="rail-readme-current">
+        <rect x="665" y="152" width="52" height="52" rx="14" fill="none" stroke="#A6C5FF" stroke-width="1.5"/>
+        <rect x="669" y="156" width="44" height="44" rx="10" fill="#FCFBF8"/>
+        <rect x="680" y="168" width="22" height="3" rx="1.5" fill="#656770"/>
+        <rect x="680" y="175" width="16" height="3" rx="1.5" fill="#898B94"/>
+        <rect x="680" y="182" width="22" height="3" rx="1.5" fill="#2F5FC4"/>
+      </g>
+
+      <g id="rail-html">
+        <rect x="674" y="211" width="34" height="34" rx="8" fill="#4D3537"/>
+        <text x="691" y="233" text-anchor="middle"
+              font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+              font-size="14" font-weight="600" fill="#FFD0C3">&lt; &gt;</text>
+      </g>
+
+      <g id="rail-model">
+        <rect x="674" y="257" width="34" height="34" rx="8" fill="#23433A"/>
+        <path d="M691 263 700 268 700 279 691 285 682 279 682 268Z M682 268 691 273 700 268 M691 273 691 285"
+              fill="none" stroke="#A4EBD0" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+      </g>
+
+      <g id="rail-pdf">
+        <rect x="674" y="303" width="34" height="34" rx="8" fill="#3A3344"/>
+        <text x="691" y="324" text-anchor="middle"
+              font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+              font-size="12" font-weight="600" fill="#E4D6FF">PDF</text>
+      </g>
+    </g>
+
+    <g id="paper-preview">
+      <rect x="736" y="100" width="376" height="222" rx="12" fill="#FCFBF8"/>
+      <text x="760" y="127"
+            font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+            font-size="17" fill="#696B75">README.md</text>
+      <text x="760" y="162" font-size="28" font-weight="700" fill="#1D1E22">DSH 文件预览</text>
+      <rect x="760" y="172" width="50" height="4" rx="2" fill="#2F5FC4"/>
+      <text x="760" y="201" font-size="20" fill="#4D5059">按会话顺序找回、预览和切换文件。</text>
+
+      <rect x="760" y="218" width="328" height="64" rx="10" fill="#1A1D25"/>
+      <text x="778" y="256"
+            font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+            font-size="19" font-weight="600" fill="#A6C5FF">Space</text>
+      <text x="850" y="256" font-size="20" fill="#E8ECF5">原位展开</text>
+      <path d="M952 237v28" stroke="#353C4D" stroke-width="1"/>
+      <text x="972" y="255"
+            font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+            font-size="19" fill="#8F98AA">Esc</text>
+      <text x="1016" y="256" font-size="20" fill="#AAB2C3">退出</text>
+
+      <circle cx="766" cy="300" r="3" fill="#2F5FC4"/>
+      <text x="778" y="306" font-size="18" fill="#5D5F68">左侧缩略图按会话出现顺序排列</text>
+    </g>
+
+    <text x="891" y="346" text-anchor="middle" font-size="18" fill="#8F98AA">点击缩略图切换 · 空白处滚轮翻页 · 空格退出</text>
+  </g>
+</svg>
