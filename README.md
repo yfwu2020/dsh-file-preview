@@ -4,10 +4,10 @@
 停在对话里的文件上按 `Space`，它就从会话里原位展开；也可以到侧栏卡片或全屏时间线里继续查看。
 
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="DSH 文件预览工作流示意：会话文件按出现顺序排在左侧缩略图轨，当前 README.md 在中央预览；按 Space 原位展开，按 Esc 收起。">
+  <img src="./assets/readme/hero.gif" width="100%" alt="DSH 文件预览真实界面演示：在 DeepSeek Harness 中打开全屏预览，左侧缩略图按会话顺序列出 5 个示例文件，中央依次切换极光海报、Markdown 笔记、JavaScript 代码、HTML 网页与 3D 圆环模型。">
 </p>
 
-<p align="center"><sub><a href="https://github.com/yfwu2020/dsh-file-preview/releases/tag/v0.1.33">v0.1.33</a> · DeepSeek Harness 0.3.0-rc.4 · <a href="./LICENSE">MIT</a> · 工作流示意</sub></p>
+<p align="center"><sub><a href="https://github.com/yfwu2020/dsh-file-preview/releases/tag/v0.1.33">v0.1.33</a> · DeepSeek Harness 0.3.0-rc.4 · <a href="./LICENSE">MIT</a> · <a href="./assets/readme/hero.webp">静态预览</a></sub></p>
 
 ## 安装
 
