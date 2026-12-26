@@ -2,8 +2,6 @@
   <strong>● DSH 文件预览</strong>
   &nbsp;&nbsp;
   <a href="#安装">安装</a> · <a href="#功能演示">功能演示</a> · <a href="#支持的文件">支持的文件</a> · <a href="#安全与边界">安全与边界</a>
-  &nbsp;&nbsp;
-  <a href="https://yfwu2020.github.io/dsh-file-preview/"><strong>网页版 ↗</strong></a>
 </p>
 
 <sub>DEEPSEEK HARNESS PLUGIN · V0.1.34</sub>
@@ -18,7 +16,7 @@
 
 <p><a href="./assets/readme/hero.webp"><img src="./assets/readme/hero.gif" alt="演示：依次查看图片、Markdown、代码、网页和 3D 模型。" width="100%"></a></p>
 
-<p><sub>v0.1.34 · DeepSeek Harness 0.3.0-rc.4 · <a href="./LICENSE">MIT License</a> · <a href="https://yfwu2020.github.io/dsh-file-preview/">网页版 README</a></sub></p>
+<p><sub>v0.1.34 · DeepSeek Harness 0.3.0-rc.4 · <a href="./LICENSE">MIT License</a></sub></p>
 
 <sub>INSTALL</sub>
 
