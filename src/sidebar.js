@@ -1,3 +1,5 @@
+import {markButton} from './mark.js'
+import {markSource} from './mark-capture.js'
 import {currentImage,claim,panelData} from './promotion.js'
 import {fittedWidth,isZoomWheel} from './image-fit.js'
 import {holdPanel} from './handoff.js'
@@ -178,8 +180,16 @@ export function mountSidebar({host,ctx,id,files,state,onNative,onPreview,onNew,o
     const panel=event.target.closest('.current')
     if(panel)zoom(undefined,panel)
   },{capture:true,signal})
+  const mark=markButton(work.querySelector('header'),()=>{
+    fan.finish()
+    return {ctx,id,name:files[active].name,container:art.querySelector('.current'),signal,pane:host}
+  })
+  $('expand').before(mark)
+  mark.hidden=true
   const present=createStage(art,read,f=>navigate(request=>onNative(f,request)),signal,{cacheSize:8,fadeIn:true,onShow:(file,panel)=>{
+    mark.hidden=file.id!==files[active].id||!markSource(panel)
     panel.dataset.fileId=file.id
+    if(nativeCopy&&file.id===files[active].id)host.dataset.copyReady=''
     panel.classList.toggle('native-image',!!file.path&&file.kind==='图片')
     // The outgoing panel is also .current until this callback returns.
     zoom(undefined,panel)
@@ -220,6 +230,7 @@ export function mountSidebar({host,ctx,id,files,state,onNative,onPreview,onNew,o
   function show(i){
     if(i===displayed||signal.aborted)return
     displayed=i
+    mark.hidden=true
     const f=files[i],isImage=f.kind==='图片'
     $('filename').textContent=f.name+(f.from==='会话副本'?' · 会话副本':'')
     const zoomable=isImage&&(!native||nativeCopy&&i===active)

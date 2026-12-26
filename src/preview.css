@@ -26,7 +26,7 @@ button,a,textarea{color:inherit;font:inherit}button,a{border:0;background:none;p
 #viewer{position:fixed;inset:0;z-index:5;--rail:76px;outline:none}
 @keyframes fade{from{opacity:0}}
 .toolbar{position:absolute;inset:0 0 auto;min-height:60px;padding:12px 15px;justify-content:space-between;gap:12px;pointer-events:none}
-.meta{gap:8px;margin:auto;position:absolute;left:50%;transform:translateX(-50%);max-width:calc(100% - 310px);font-size:13px;color:#dfdfe1;white-space:nowrap}
+.meta{gap:8px;margin:auto;position:absolute;left:50%;transform:translateX(-50%);max-width:calc(100% - 570px);font-size:13px;color:#dfdfe1;white-space:nowrap}
 #name{overflow:hidden;text-overflow:ellipsis;font-weight:500}#source{font-size:11px;color:#a7a7ab;flex:none}
 .tools{gap:7px}.tools>*{pointer-events:auto;border-radius:50%;height:35px;width:35px;background:#ffffff24;color:#eeeeef;transition:background .12s}.tools>*:hover{background:#ffffff40}
 #position{display:flex;align-items:center;gap:9px;background:#ffffff20;color:#eeeeef;border-radius:22px;font-size:13px;padding:7px 13px;font-variant-numeric:tabular-nums}
@@ -76,7 +76,7 @@ td i{display:inline-block;border:1px solid #0001;vertical-align:middle;width:31p
 #stage .code{background:#1d1e23;color:#d7e4f8;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;font-size:13px}
 #stage .paper{user-select:text}
 #exitTip{max-width:96%;overflow:hidden;text-overflow:ellipsis}
-@media(min-width:591px) and (max-width:705px){.meta{position:static;transform:none;margin:auto;min-width:0;max-width:none}}
+@media(min-width:591px) and (max-width:825px){.meta{position:static;transform:none;margin:auto;min-width:0;max-width:none}}
 @media(max-width:590px){.meta{max-width:none}}
 @media(max-width:475px){#openSide{width:35px;padding:0}#openSide span{display:none}}
 @media(max-width:365px){#source{display:none}}

@@ -20,6 +20,7 @@ npm pack --ignore-scripts
 - [`src/session.js`](../src/session.js)：按会话收集文件；[`src/navigation.js`](../src/navigation.js)、[`src/recovery.js`](../src/recovery.js) 处理打开路径与恢复。
 - [`src/content.js`](../src/content.js)、[`src/render-text.js`](../src/render-text.js)、[`src/quick-source.js`](../src/quick-source.js)、[`src/sidebar-code.js`](../src/sidebar-code.js)：读取与渲染内容。
 - [`src/viewer.js`](../src/viewer.js)、[`src/origin.js`](../src/origin.js)：全屏预览与原位展开；[`src/theme.js`](../src/theme.js) 和样式文件负责主题。
+- [`src/mark.js`](../src/mark.js)、[`src/mark-capture.js`](../src/mark-capture.js)、[`src/mark-attachment.js`](../src/mark-attachment.js) 和 [`src/mark.css`](../src/mark.css) 负责共享标记编辑器、底图生成、PNG 合成与会话草稿附件。升级 DSH 时需核对编辑器选择器和附件接收行为，确认拒收不会退出标记或误投其他会话。
 - [`src/sidebar.js`](../src/sidebar.js)、[`src/fan.js`](../src/fan.js)：侧栏卡片运动、命中与文件总览。
 - [`src/shared-preview.js`](../src/shared-preview.js)、[`src/promotion.js`](../src/promotion.js)、[`src/stage.js`](../src/stage.js)、[`src/handoff.js`](../src/handoff.js)：侧栏渲染器、窗格交接、回退与菜单。
 - [`src/resources.js`](../src/resources.js)、[`src/interactive-html.js`](../src/interactive-html.js)、[`src/fit-html.js`](../src/fit-html.js)、[`src/native-html.js`](../src/native-html.js)：受限本地资源、HTML 沙箱与宽度适配。

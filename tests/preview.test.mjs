@@ -2534,3 +2534,145 @@ test('crossing a PDF without stopping never starts the PDF reader',async t=>{
   await new Promise(resolve=>setTimeout(resolve,65))
   assert.equal(paths.includes('/demo/doc.pdf'),false)
 })
+
+function markHarness(t){
+  const added=[],draft={attachmentIds:['old']},scope={}
+  const env=harness(t,rows,{},{
+    setup(ctx,services,_,w){
+      services.conversation={input:{for(value){
+        assert.equal(value,scope)
+        return {state:{getSnapshot:()=>draft}}
+      }}}
+      w.DataTransfer=class{items={add:file=>added.push(file)}}
+      w.ClipboardEvent=class extends w.Event{}
+      w.HTMLCanvasElement.prototype.toBlob=function(fn){fn(new w.Blob(['export'],{type:'image/png'}))}
+      w.HTMLCanvasElement.prototype.setPointerCapture=()=>{}
+      Object.defineProperties(w.HTMLImageElement.prototype,{naturalWidth:{value:1600},naturalHeight:{value:900}})
+    }
+  })
+  env.binding.ctx=scope
+  const editor=id=>{
+    const region=env.d.createElement('div')
+    region.dataset.conversationSession=id
+    region.innerHTML='<div data-composer-card><div data-composer-input contenteditable="true">已有草稿</div></div>'
+    env.d.body.append(region)
+    const input=region.querySelector('[contenteditable]')
+    input.getClientRects=()=>[{}]
+    return input
+  }
+  const other=editor('other'),target=editor('id')
+  let misdirected=0
+  other.onpaste=()=>misdirected++
+  env.d.addEventListener('paste',()=>misdirected++)
+  t.after(()=>assert.equal(misdirected,0))
+  const dialog=()=>env.d.querySelector('[data-preview-mark]')?.shadowRoot
+  const click=title=>dialog().querySelector('button[title="'+title+'"]').click()
+  return {...env,dialog,click,target,draft,added}
+}
+test('fullscreen marking keeps original resolution, retries refused paste and appends to the exact draft only',async t=>{
+  const {d,point,space,root,dialog,click,draft,added,target}=markHarness(t)
+  point(d.querySelector('span'));space()
+  const viewer=root()
+  viewer.querySelectorAll('.thumb')[2].click()
+  await wait()
+  const mark=viewer.querySelector('[title="画笔标记"]')
+  assert.equal(mark.hidden,false)
+  mark.click()
+  await wait()
+  const layer=dialog().querySelector('canvas+canvas')
+  assert.deepEqual([layer.width,layer.height],[1600,900])
+  space()
+  assert.ok(viewer.host.isConnected)
+  target.addEventListener('paste',e=>e.preventDefault())
+  click('添加到对话')
+  await wait()
+  assert.match(dialog().querySelector('[role=status]').textContent,/未添加/)
+  assert.ok(viewer.host.isConnected)
+  assert.equal(added[0].name,'b-标记.png')
+  assert.equal(added[0].type,'image/png')
+  target.addEventListener('paste',()=>draft.attachmentIds=[...draft.attachmentIds,'new'])
+  click('添加到对话')
+  await wait()
+  assert.deepEqual(draft.attachmentIds,['old','new'])
+  assert.equal(target.textContent,'已有草稿')
+  assert.equal(dialog(),undefined)
+  assert.equal(viewer.host.isConnected,false)
+})
+test('sidebar marking handles reversible clear, guards unsaved work and never falls back to another session',async t=>{
+  const {mountNative,dialog,click,target,added,w}=markHarness(t)
+  const tab=mountNative('/demo/b.png')
+  const surface=tab.querySelector('article')
+  surface.innerHTML='<div data-image-preview><img></div>'
+  await wait()
+  const tool=[...tab.querySelectorAll('header span')].map(el=>el.shadowRoot?.querySelector('[title="画笔标记"]')).find(Boolean)
+  tool.click()
+  await wait()
+  const layer=dialog().querySelector('canvas+canvas')
+  click('箭头')
+  layer.onpointerdown({pointerId:1,button:0,clientX:10,clientY:10,preventDefault(){}})
+  layer.onpointerup({pointerId:1,clientX:50,clientY:30})
+  const clear=dialog().querySelector('[title="清空标记"]')
+  assert.equal(clear.disabled,false)
+  clear.click()
+  assert.equal(clear.disabled,true)
+  click('撤销')
+  assert.equal(clear.disabled,false)
+  click('重做')
+  assert.equal(clear.disabled,true)
+  click('撤销')
+  target.remove()
+  click('添加到对话')
+  await wait()
+  assert.match(dialog().querySelector('[role=status]').textContent,/原会话/)
+  assert.equal(added.length,0)
+  dialog().querySelector('dialog').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape'}))
+  assert.equal(dialog().querySelector('.confirm').hidden,false)
+  click('继续标记')
+  click('退出标记')
+  click('放弃标记')
+  assert.equal(dialog(),undefined)
+  assert.ok(surface.isConnected)
+})
+test('native PDF marks the most visible page in the actual scrollport and refuses an unpainted page',async t=>{
+  const {mountNative,dialog,click}=markHarness(t)
+  const tab=mountNative('/demo/report.pdf')
+  tab.querySelector('article').innerHTML='<div data-document-zoom-scrollport><section data-pdf-preview><div data-pdf-page="1"><canvas></canvas></div><div data-pdf-page="2"><canvas width="500" height="700"></canvas></div></section></div>'
+  const [a,b]=tab.querySelectorAll('[data-pdf-page]')
+  for(const [el,top,bottom] of [[a,-85,15],[b,20,120],[a.parentNode,-85,120]]){
+    el.getBoundingClientRect=()=>({left:0,right:70,top,bottom})
+  }
+  await wait()
+  const tool=tab.querySelector('header span').shadowRoot.querySelector('button')
+  tool.click()
+  await wait()
+  assert.equal(dialog().querySelector('strong').textContent,'report-第2页-标记.png')
+  assert.equal(dialog().querySelector('canvas').height,700)
+  click('退出标记')
+  b.replaceChildren()
+  tool.click()
+  await wait()
+  assert.match(dialog().querySelector('main').textContent,/还未绘制/)
+  assert.equal(dialog().querySelector('[title="添加到对话"]').disabled,true)
+})
+test('native long text captures the parent viewport at its current scroll offset',async t=>{
+  const {mountNative,dialog,w}=markHarness(t)
+  const tab=mountNative('/demo/long.txt')
+  const article=tab.querySelector('article')
+  article.dataset.textpreviewBody=''
+  article.innerHTML='<div data-textpreview-plain><pre data-textpreview-page="1"><div>offscreen</div><div>current</div></pre></div>'
+  const doc=article.firstChild,pre=doc.firstChild
+  Object.defineProperty(doc,'clientHeight',{value:25000})
+  for(const [node,top,bottom] of [[article,10,310],[doc,-990,24010],[pre,-990,24010],
+    [pre.firstChild,-990,-970],[pre.lastChild,20,50]]){
+    node.getBoundingClientRect=()=>({left:0,right:400,top,bottom,width:400,height:bottom-top})
+  }
+  let svg
+  w.Image=class{async decode(){svg=decodeURIComponent(this.src)}}
+  await wait()
+  tab.querySelector('header span').shadowRoot.querySelector('button').click()
+  await wait()
+  assert.equal(dialog().querySelector('canvas').height,600)
+  assert.match(svg,/top: -1000px/)
+  assert.match(svg,/current/)
+  assert.doesNotMatch(svg,/offscreen/)
+})

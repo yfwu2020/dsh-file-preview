@@ -1,3 +1,4 @@
+import {marking,nativeMark} from './mark.js'
 import {watchNativeImage} from './image-fit.js'
 import {registerShared} from './shared-preview.js'
 import {sourceFor} from './origin.js'
@@ -11,7 +12,7 @@ import {mountSidebar} from './sidebar.js'
 
 const ID='@yfwu2020/dsh-file-preview'
 const KIND='session-preview'
-export const inject=['slots','sessions','uiConversation','remote','remote.workspaceFiles','sidebarRight','sidebarRightTabs','documentPreviews','fileDrag']
+export const inject=['slots','sessions','conversation','uiConversation','remote','remote.workspaceFiles','sidebarRight','sidebarRightTabs','documentPreviews','fileDrag']
 
 function Icon(){
   return h('svg',{viewBox:'0 0 24 24',width:17,height:17,fill:'none',stroke:'currentColor',strokeWidth:1.65,strokeLinejoin:'round'},
@@ -99,6 +100,7 @@ export function apply(ctx){
       const host=document.createElement('div')
       host.setAttribute('data-session-switcher','')
       const state={}
+      const removeMark=nativeMark(ctx,id,path,content,copy)
       const stopFitting=copy?undefined:
         /\.x?html?$/i.test(path)?watchNativeHTML(content):
         /\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif)$/i.test(path)?watchNativeImage(content):undefined
@@ -124,7 +126,7 @@ export function apply(ctx){
         })
         return ()=>{fit.disconnect();dispose();host.remove()}
       })
-      return ()=>{stopFitting?.();unwatch()}
+      return ()=>{removeMark?.();stopFitting?.();unwatch()}
     }
     function update(){
       const next=pane.capture||pane.disk
@@ -202,7 +204,7 @@ export function apply(ctx){
     const track=e=>{hovered={target:e.target,x:e.clientX,y:e.clientY}}
     const leave=()=>{hovered=null}
     const key=e=>{
-      if(close||e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||
+      if(close||marking()||e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||
           (e.code!=='Space'&&e.key!==' ')||editable(e.target)||editable(document.activeElement))return
       // A streaming turn may reflow beneath a stationary pointer.
       const node=hovered&&document.elementFromPoint
