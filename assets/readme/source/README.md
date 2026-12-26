@@ -10,11 +10,11 @@
 - [`demo-overview.gif`](../demo-overview.gif)：480 × 602、9.20 秒、25 FPS、230 帧。完整右侧面板内，文件总览先按轮次展示七个文件，展开分组下拉并选择「按类型」，再点选 `cosmic-cliffs.jpg` 缩略图显示宇宙悬崖宽图。
 - [`demo-formats.gif`](../demo-formats.gif)：840 × 473、11.04 秒、25 FPS、276 帧。全屏依次浏览南极光、宇宙悬崖、创生之柱、深空观测手记、`render-orbit.js` 与 `deep-field.html`。
 - [`demo-3d.gif`](../demo-3d.gif)：840 × 473、6.84 秒、25 FPS、171 帧。`orbit-knot.obj` 最终低多边形环结模型的真实鼠标拖动旋转。
-- [`thumb-cards.gif`](../thumb-cards.gif)、[`thumb-sidebar.gif`](../thumb-sidebar.gif)、[`thumb-overview.gif`](../thumb-overview.gif)：210 × 263、25 FPS，时长分别与上方对应的完整版相同（8.84 / 11.56 / 9.20 秒）。由完整版等比缩小，未裁切内容，供 README 的三列缩略表格使用；点击缩略图打开完整版 GIF。
+- [`thumb-cards.gif`](../thumb-cards.gif)、[`thumb-sidebar.gif`](../thumb-sidebar.gif)、[`thumb-overview.gif`](../thumb-overview.gif)：210 × 263、25 FPS，时长分别与上方对应的完整版相同（8.84 / 11.56 / 9.20 秒）。由完整版等比缩小，未裁切内容；当前 README 使用完整版 GIF，缩略图留给 v0.1.34 之前的历史版本与备用。
 
 功能演示 GIF 均由真实的 macOS 桌面录屏（3840 × 2160、30 fps、H.264，含系统真实光标）重采样为 25 FPS 后直接合成；没有逐帧拼装界面，也没有叠加底部说明条。侧栏三段统一裁切**完整的右侧预览面板**（原始录屏 `x=2224..3840, y=132..2160`，即 808 × 1014 CSS 像素），只去除顶部标签栏与机器路径栏、左侧会话列表，保留完整面板宽度与对称留白，让分组下拉菜单、全部七张卡片、最右侧文件和缩放后的图片都不再被裁掉。打开流程与全屏段落保留整窗的 16:9 画面，只含「深空图鉴」演示会话。侧栏三段（卡片、往返缩放、总览）均由真实系统鼠标与键盘事件驱动的自动化脚本完成，指针移动与操作同步并直接录进画面；没有隐私路径。主视觉同样以 25 FPS 输出，1200 × 832 排版源等比输出为 1080 × 749，外缘统一为底图自身的深色以保持 GIF 差分透明正常工作。
 
-README 正文中的图片均使用标准 Markdown 图片语法（`![说明](./assets/readme/….gif)`）和仓库内相对路径，不使用原始 HTML 的 `img` 标签或居中容器：DSH 侧栏的 Markdown 预览器以 `html: false` 渲染，原始 HTML 会直接显示成文字，标准 Markdown 图片才能被侧栏解析并加载为可播放的 GIF。侧栏三段用一张三列等宽的 Markdown 表格承载 210px 缩略 GIF（每个单元格还链接完整版 GIF），GitHub 与侧栏都能整齐显示；宽度由缩略 GIF 的源文件尺寸决定，不要改回 HTML 尺寸属性。
+README 面向 GitHub 的 Markdown 渲染：使用 GitHub 允许的静态 HTML 标签（`table`、`tr`、`td`、`img`、`sub`、`kbd` 等）还原网页版的分区、全宽主视觉、三条安装行、三列演示卡片和双列说明卡片，不使用脚本或内联样式。表格单元格用像素 `width`（双列 450 + 450、三列 300 × 3、安装区 190 + 700、3D 分栏 520 + 380、支持文件表 160 + 720）让总宽超过内容区，从而在 GitHub 的表格样式下自动收缩到全宽；只用百分比宽度时表格会停在内容最大宽度，右侧留白。网页版在 [`docs/index.html`](../../docs/index.html)，是带自定义 CSS、内嵌轻量动图的自包含页面；DSH 侧栏预览 README 时仍会把原始 HTML 显示成文字，这是预期取舍，不再为侧栏预览降级 GitHub README。
 
 ## 示例照片来源
 
