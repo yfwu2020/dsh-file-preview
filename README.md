@@ -46,15 +46,13 @@ npm install @yfwu2020/dsh-file-preview@0.1.34
 
 离线安装：从 [v0.1.34 Release](https://github.com/yfwu2020/dsh-file-preview/releases/tag/v0.1.34) 下载 tgz，在 DSH 的本地插件安装入口选择。安装后把鼠标移到文件上按 <kbd>Space</kbd> 即可预览，也可以从新标签页选择「文件预览」。
 
-<sub>DEMOS · 25 FPS</sub>
+<sub>DEMOS</sub>
 
 ## 功能演示
 
-真实界面录屏，25 FPS，原速循环。
-
 ### 01 从会话到全屏
 
-<p><img src="./assets/readme/demo-open.gif" alt="演示：按 Space 打开全屏预览，依次浏览图片、Markdown、代码、交互网页和 3D 模型，最后按 Esc 返回会话。" width="100%"></p>
+<p><img src="./assets/readme/demo-open.gif" alt="演示：在会话里悬停文件链接出现预览，按 Space 打开全屏，再用上下方向键切换几张图片。" width="100%"></p>
 
 **会话里直接打开** — 把鼠标移到附件、文件卡片或文件链接上，按 <kbd>Space</kbd> 原位展开。再按 <kbd>Space</kbd>、<kbd>Esc</kbd> 或点击画面外退出。输入框、输入法组合和带修饰键的空格不受影响。
 
@@ -62,13 +60,7 @@ npm install @yfwu2020/dsh-file-preview@0.1.34
 
 ### 02 侧栏：切换、往返、缩放与总览
 
-<p align="center">
-  <a href="./assets/readme/demo-cards.gif"><img src="./assets/readme/demo-cards.gif" alt="演示：底部卡片扇形展开，滑过即可切换预览。" width="32%"></a>
-  <a href="./assets/readme/demo-sidebar.gif"><img src="./assets/readme/demo-sidebar.gif" alt="演示：在最近两份文件之间往返，再放大图片并恢复适应窗口。" width="32%"></a>
-  <a href="./assets/readme/demo-overview.gif"><img src="./assets/readme/demo-overview.gif" alt="演示：按轮次和类型查看文件，点选后直接预览。" width="32%"></a>
-  <br>
-  <sub>卡片切换 · 往返与缩放 · 文件总览</sub>
-</p>
+<p><img src="./assets/readme/demo-sidebar.gif" alt="演示：在完整的 DSH 窗口中，从右侧栏展开卡片切换预览、在最近两份文件之间往返、放大并复位图片，再打开文件总览按类型分组并点选图片。" width="100%"></p>
 
 **卡片切换** — 在预览底部悬停展开卡片，滑过即可切换预览，单击选中；<kbd>⌘</kbd>/<kbd>Ctrl</kbd> 单击或右键可在新标签打开。
 
@@ -82,7 +74,7 @@ npm install @yfwu2020/dsh-file-preview@0.1.34
 
 <p><img src="./assets/readme/demo-formats.gif" alt="演示：全屏预览图片、Markdown、代码、交互网页。" width="100%"></p>
 
-<p align="center"><img src="./assets/readme/demo-3d.gif" alt="演示：拖动旋转 3D 模型。" width="66%"></p>
+<p><img src="./assets/readme/demo-3d.gif" alt="演示：拖动旋转 3D 模型。" width="100%"></p>
 
 **3D 模型** — 可拖动旋转、滚轮缩放、双击复位。图片自动适应窗口；代码带语法高亮、行号和换行；网页在隔离沙箱中运行。
 
