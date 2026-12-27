@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {JSDOM} from 'jsdom'
 import {readFileSync} from 'node:fs'
 import {collect,resolvePath,groupFiles} from '../src/session.js'
+import {workspaceRequest} from '../src/workspace.js'
 
 const event=(type,seq,data)=>({event:{type,seq,time:1700000000000,data}})
 const file={name:'input.txt',mediaType:'text/plain',attachmentId:'a'}
@@ -1611,7 +1612,7 @@ test('model preview releases its GPU context on switch and the following documen
 })
 test('DSH keyed model renderer reads once on direct open, consumes zoom and frees WebGL on hide',async t=>{
   const {w,definitions,slots,cleanup,tabHost,workspace}=harness(t)
-  assert.equal(definitions.length,5)
+  assert.equal(definitions.length,6)
   const [model]=definitions
   assert.equal(model.loading,'renderer')
   assert.equal(model.wrap,false)
@@ -1772,6 +1773,53 @@ test('plugin sidebar photo zooms with Command + wheel on macOS, anchored at the 
   assert.equal(width(),656)
 })
 
+test('DSH 0.4 retries only a rejected location argument and remembers the file API shape',async()=>{
+  const requests=[],signal=new AbortController().signal
+  const files={
+    readBytes(id,location,options,signal){
+      requests.push([id,location,options,signal])
+      return typeof location==='string'
+        ?{ok:false,error:{code:'gateway/input-invalid',details:{endpoint:'workspaceFiles/readBytes',field:'location'}}}
+        :{ok:true}
+    },
+    stat(id,location,signal){
+      requests.push([id,location,signal])
+      return {ok:true}
+    }
+  }
+  const ctx={get:()=>({workspaceFiles:files})}
+  const options={range:{offset:0,length:16}}
+  assert.ok((await workspaceRequest(ctx,'readBytes','id','/demo/photo.jpg',options,signal)).ok)
+  await workspaceRequest(ctx,'stat','id','/demo/b.png',signal)
+  assert.deepEqual(requests,[
+    ['id','/demo/photo.jpg',options,signal],
+    ['id',{path:'/demo/photo.jpg'},options,signal],
+    ['id',{path:'/demo/b.png'},signal]
+  ])
+  let calls=0
+  files.stat=()=>{calls++;return {ok:false,error:{code:'workspace-file/not-found'}}}
+  assert.equal((await workspaceRequest({...ctx},'stat','id','/missing',signal)).ok,false)
+  assert.equal(calls,1)
+})
+test('native sidebar fallback routes Command zoom to its own scrollport once on macOS',async t=>{
+  const {w,mountNative,cleanup}=harness(t)
+  Object.defineProperty(w.navigator,'platform',{value:'MacIntel'})
+  const body=mountNative('/demo/b.png').querySelector('article')
+  body.innerHTML='<section data-document-zoom-frame><div data-document-zoom-scrollport><div data-image-preview><div data-document-zoom-surface><img></div></div></div></section>'
+  const port=body.querySelector('[data-document-zoom-scrollport]'),img=port.querySelector('img')
+  const seen=[]
+  port.addEventListener('wheel',e=>{if(e.ctrlKey)seen.push([e.clientX,e.clientY,e.deltaY])})
+  await wait()
+  const wheel=(el,opts)=>el.dispatchEvent(new w.WheelEvent('wheel',{
+    bubbles:true,cancelable:true,clientX:110,clientY:85,deltaY:-50,...opts}))
+  assert.equal(wheel(img,{}),true)
+  assert.equal(wheel(body,{metaKey:true}),true)
+  assert.equal(wheel(img,{metaKey:true}),false)
+  assert.deepEqual(seen,[[110,85,-50]])
+  cleanup.pop()()
+  assert.equal(wheel(img,{metaKey:true}),true)
+  assert.equal(seen.length,1)
+})
 test('native image viewport responds to late decoding, pane resize, manual zoom, and replacement',async t=>{
   const {w,mountNative,cleanup}=harness(t)
   const sizes=new Map()
@@ -1955,7 +2003,7 @@ test('direct sidebar opens keep zoom, fit, resource identity, theme and refresh'
   const {definitions,slots,d,tabHost,w,workspace,cleanup}=harness(t)
   const def=definitions.find(d=>d.extensions.includes('jpg'))
   assert.equal(def.binaryExtensions.includes('svg'),false)
-  assert.equal(definitions.some(d=>d.extensions.includes('html')),false)
+  assert.equal(definitions.find(d=>d.extensions.includes('html')).loading,'renderer')
   assert.equal(definitions.find(d=>d.extensions.includes('pdf')).loading,'renderer')
   const calls=[],status=[]
   workspace.readBytes=(session,path)=>{
@@ -2565,10 +2613,308 @@ function markHarness(t){
   other.onpaste=()=>misdirected++
   env.d.addEventListener('paste',()=>misdirected++)
   t.after(()=>assert.equal(misdirected,0))
-  const dialog=()=>env.d.querySelector('[data-preview-mark]')?.shadowRoot
+  const dialog=()=>(env.d.querySelector('[data-preview-mark]')||env.root()?.querySelector('[data-preview-mark]'))?.shadowRoot
   const click=title=>dialog().querySelector('button[title="'+title+'"]').click()
   return {...env,dialog,click,target,draft,added}
 }
+test('fullscreen pen stays after openSide throughout loading and cannot capture the previous file',async t=>{
+  const {d,w,point,space,root,dialog}=markHarness(t)
+  point(d.querySelector('span'));space()
+  const viewer=root(),side=viewer.getElementById('openSide')
+  const pen=viewer.querySelector('[title="画笔标记"]')
+  const check=disabled=>{
+    assert.equal(side.nextElementSibling,pen)
+    assert.equal(pen.nextElementSibling,viewer.getElementById('download'))
+    assert.equal(pen.hidden,false)
+    assert.equal(pen.getAttribute('aria-disabled'),String(disabled))
+  }
+  check(true)
+  await wait()
+  check(false)
+  side.focus()
+  w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Tab'}))
+  assert.equal(viewer.activeElement,pen)
+  const cells=viewer.querySelectorAll('.thumb')
+  cells[1].click()
+  check(true)
+  pen.click()
+  assert.equal(dialog(),undefined)
+  cells[2].click()
+  check(true)
+  await wait()
+  check(false)
+})
+test('native pen precedes file metadata, follows reload and survives renderer and slot changes',async t=>{
+  const {d,tabHost,slots,cleanup,dialog}=markHarness(t)
+  const tab=d.createElement('div')
+  tab.dataset.sidebarRightTab='tab'
+  tab.innerHTML='<section data-textpreview-state="text"><header><span data-textpreview-path></span><div><button data-textpreview-tool="reload"></button></div><div id="actions"></div></header><div data-textpreview-content></div></section>'
+  d.body.append(tab)
+  await wait()
+  const header=tab.querySelector('header'),content=tab.querySelector('[data-textpreview-content]')
+  const seat=header.querySelector('[data-session-mark]'),pen=seat.shadowRoot.querySelector('button')
+  const check=disabled=>{
+    assert.equal(header.querySelectorAll('[data-session-mark]').length,1)
+    assert.equal(header.querySelector('[data-textpreview-tool]').parentElement.nextElementSibling,seat)
+    assert.equal(seat.nextElementSibling.id,'actions')
+    assert.equal(seat.shadowRoot.querySelector('button'),pen)
+    assert.equal(pen.hidden,false)
+    assert.equal(pen.getAttribute('aria-disabled'),String(disabled))
+  }
+  check(true)
+  tab.querySelector('#actions').append(tabHost)
+  const attach=path=>slots['sidebar.right.tab.document.actions']({sessionId:'id',absolutePath:path})
+  attach('/demo/b.png')
+  content.insertAdjacentHTML('afterbegin','<div data-image-preview><img></div>')
+  await wait()
+  check(false)
+  cleanup.pop()()
+  check(true)
+  pen.click()
+  assert.equal(dialog(),undefined)
+  content.replaceChildren()
+  attach('/demo/report.pdf')
+  await wait()
+  check(true)
+  content.innerHTML='<div data-pdf-preview></div>'
+  await wait()
+  check(false)
+  content.innerHTML='<video></video>'
+  await wait()
+  check(true)
+  tab.remove()
+  await wait()
+  assert.equal(seat.parentElement,null)
+})
+test('sidebar replacements reuse the swap button and app frame across missing and pending actions',async t=>{
+  const {d,tabHost,slots,cleanup,calls}=harness(t)
+  const surface=d.createElement('div')
+  surface.dataset.dockkitSurface=''
+  d.body.append(surface)
+  function replace(pane='left'){
+    const tab=d.createElement('div')
+    tab.dataset.dockkitPane=pane
+    tab.dataset.sidebarRightTab='native-tab'
+    tab.innerHTML='<section data-textpreview-state="text"><header><span data-textpreview-path></span><button data-textpreview-tool="reload"></button><div class="actions"></div></header><div data-textpreview-content><article></article></div></section>'
+    surface.replaceChildren(tab)
+    return tab
+  }
+  function attach(tab,path){
+    const actions=tab.querySelector('.actions')
+    actions.innerHTML='<div data-open-path data-size="compact"><button data-open-path-open><span data-open-target-skeleton></span></button><button data-open-path-more><svg></svg></button></div>'
+    actions.append(tabHost)
+    slots['sidebar.right.tab.document.actions']({sessionId:'id',absolutePath:path})
+    return tab.querySelector('[data-open-path-open]')
+  }
+  let tab=replace()
+  const first=attach(tab,'/demo/b.png')
+  first.innerHTML='<svg data-icon="photos"></svg>'
+  await wait()
+  const {swap,pick}=toolsOf(tab)
+  const app=tab.querySelector('[data-session-open]')
+  const glyph=app.querySelector('[data-icon]'),arrow=app.children[1]
+  assert.equal(app.getAttribute('aria-hidden'),'true')
+  assert.equal(app.querySelector('button'),null)
+  pick(1)
+  await wait()
+  cleanup.pop()()
+  tab=replace()
+  await wait()
+  assert.equal(tab.querySelector('[data-session-swap]').shadowRoot.getElementById('swap'),swap)
+  assert.equal(swap.disabled,true)
+  swap.click()
+  assert.equal(calls.length,1)
+  assert.equal(tab.querySelector('[data-session-open]'),app)
+  const second=attach(tab,'/demo/draft 1.html')
+  await wait()
+  assert.equal(app.querySelector('[data-icon]'),glyph)
+  assert.equal(swap.disabled,false)
+  second.innerHTML='<svg data-icon="photos"></svg>'
+  await wait()
+  assert.equal(app.querySelector('[data-icon]'),glyph)
+  second.innerHTML='<svg data-icon="browser"></svg>'
+  await wait()
+  assert.equal(tab.querySelector('[data-session-open]'),app)
+  assert.equal(app.children[1],arrow)
+  assert.equal(app.querySelector('[data-icon]').dataset.icon,'browser')
+  swap.click()
+  await wait()
+  assert.equal(calls[1][0],'dsh-resource://file/session/id//demo/b.png')
+  cleanup.pop()()
+  tab=replace('right')
+  await wait()
+  assert.equal(tab.querySelector('[data-session-open]'),null)
+  assert.equal(tab.querySelector('[data-session-swap]'),null)
+})
+for(const side of [false,true]){
+  test('Option gestures mark in place, crop the draft and cancel without resetting the preview, sidebar='+side,async t=>{
+    const {w,d,mountNative,dialog,click,point,space,root,target,draft}=markHarness(t)
+    let image
+    if(side){
+      const tab=mountNative('/demo/b.png')
+      tab.querySelector('article').innerHTML='<div data-image-preview><img></div>'
+      await wait()
+      image=tab.querySelector('img')
+    }else{
+      point(d.querySelector('span'));space()
+      root().querySelectorAll('.thumb')[2].click()
+      await wait()
+      image=root().querySelector('#stage .current img.hero')
+    }
+    const port=image.parentElement
+    port.scrollLeft=34;port.scrollTop=48
+    image.style.transform='scale(2)'
+    const snapshot=()=>[port.scrollLeft,port.scrollTop,image.style.cssText,image.src]
+    const original=snapshot()
+    const event={bubbles:true,composed:true,cancelable:true,altKey:true,clientX:10,clientY:10}
+    const wheel=el=>el.dispatchEvent(new w.WheelEvent('wheel',{...event,deltaY:100}))
+    const right=el=>el.dispatchEvent(new w.MouseEvent('contextmenu',{...event,altKey:false,button:2}))
+    const tool=()=>dialog().querySelector('.bar>button[aria-pressed=true]').title
+    image.dispatchEvent(new w.WheelEvent('wheel',{...event,altKey:false,deltaY:20}))
+    assert.equal(dialog(),undefined)
+    assert.equal(wheel(image),false)
+    await wait()
+    const layer=dialog().querySelector('canvas+canvas')
+    assert.equal(dialog().querySelector('dialog').classList.contains('side'),side)
+    assert.equal(tool(),'方框')
+    wheel(layer)
+    assert.equal(tool(),'箭头')
+    wheel(layer)
+    assert.equal(tool(),'截图')
+    layer.getBoundingClientRect=()=>({left:0,top:0,width:800,height:450})
+    const pointer=(x,y)=>({pointerId:1,button:0,clientX:x,clientY:y,preventDefault(){}})
+    layer.onpointerdown(pointer(30,40))
+    layer.onpointerup(pointer(180,140))
+    layer.onpointerdown(pointer(180,140))
+    layer.onpointerup(pointer(200,160))
+    const size=()=>dialog().querySelector('.measure').textContent
+    assert.equal(size(),'340 × 240')
+    click('撤销')
+    assert.equal(size(),'300 × 200')
+    click('重做')
+    wheel(layer)
+    assert.equal(tool(),'画笔')
+    layer.onpointerdown(pointer(70,80))
+    layer.onpointerup(pointer(150,130))
+    let exported
+    w.HTMLCanvasElement.prototype.toBlob=function(fn){exported=[this.width,this.height];fn(new w.Blob(['png']))}
+    target.addEventListener('paste',()=>draft.attachmentIds=[...draft.attachmentIds,'crop'])
+    assert.equal(right(layer),false)
+    assert.equal(dialog().querySelector('[role=menu]').hidden,false)
+    click('添加到对话')
+    await wait()
+    assert.deepEqual(exported,[340,240])
+    assert.deepEqual(draft.attachmentIds,['old','crop'])
+    assert.equal(dialog(),undefined)
+    assert.deepEqual(snapshot(),original)
+    // Release before the async capture finishes. Neither endpoint may be lost.
+    image.dispatchEvent(new w.PointerEvent('pointerdown',{...event,pointerId:2}))
+    image.dispatchEvent(new w.PointerEvent('pointerup',{...event,pointerId:2,altKey:false,clientX:36}))
+    await wait()
+    assert.equal(tool(),'画笔')
+    assert.equal(dialog().querySelector('[title=撤销]').disabled,false)
+    assert.equal(dialog().querySelector('.selection').hidden,true)
+    right(dialog().querySelector('canvas+canvas'))
+    click('取消')
+    assert.equal(dialog(),undefined)
+    assert.equal(image.isConnected,true)
+    assert.deepEqual(snapshot(),original)
+    assert.deepEqual(draft.attachmentIds,['old','crop'])
+  })
+  test('mark zoom survives scrollbar changes and resizing until fit is restored, sidebar='+side,async t=>{
+    const {w,d,mountNative,dialog,click,point,space,root}=markHarness(t)
+    let notify,viewportWidth=680
+    w.ResizeObserver=class{
+      constructor(fn){this.fn=fn}
+      observe(node){
+        if(node.localName==='img')notify=this.fn
+      }
+      disconnect(){}
+    }
+    w.HTMLElement.prototype.getBoundingClientRect=function(){
+      const width=this.localName==='img'?viewportWidth-24:viewportWidth
+      return {left:0,top:0,right:width,bottom:600,width,height:600}
+    }
+    if(side){
+      const tab=mountNative('/demo/b.png')
+      tab.querySelector('article').innerHTML='<div data-image-preview><img></div>'
+      await wait()
+      tab.querySelector('[data-session-mark]').shadowRoot.querySelector('button').click()
+    }else{
+      point(d.querySelector('span'));space()
+      const viewer=root()
+      viewer.querySelectorAll('.thumb')[2].click()
+      await wait()
+      viewer.querySelector('[title="画笔标记"]').click()
+    }
+    await wait()
+    const main=dialog().querySelector('main'),figure=main.querySelector('figure')
+    let bar=0
+    Object.defineProperty(main,'clientWidth',{get:()=>viewportWidth-bar})
+    const width=()=>parseFloat(figure.style.width)
+    assert.equal(width(),656)
+    figure.dispatchEvent(new w.WheelEvent('wheel',{deltaY:-120,metaKey:true,bubbles:true,cancelable:true}))
+    const enlarged=width()
+    assert.ok(enlarged>656)
+    bar=16
+    main.scrollLeft=64
+    notify()
+    assert.equal(width(),enlarged)
+    assert.equal(main.scrollLeft,64)
+    click('放大')
+    const manual=width()
+    assert.ok(manual>enlarged)
+    viewportWidth=540
+    notify()
+    assert.equal(width(),manual)
+    click('适应窗口')
+    assert.equal(width(),516)
+    bar=0
+    viewportWidth=600
+    notify()
+    assert.equal(width(),576)
+  })
+}
+test('middle drag pans a marked image while zooming without creating a stroke or clearing redo',async t=>{
+  const {d,w,point,space,root,dialog}=markHarness(t)
+  point(d.querySelector('span'));space()
+  const viewer=root()
+  viewer.querySelectorAll('.thumb')[2].click()
+  await wait()
+  viewer.querySelector('[title="画笔标记"]').click()
+  await wait()
+  const layer=dialog().querySelector('canvas+canvas'),main=layer.closest('main')
+  const undo=dialog().querySelector('[title="撤销"]'),redo=dialog().querySelector('[title="重做"]')
+  const pointer=(x,y,button=1)=>({pointerId:4,button,clientX:x,clientY:y,preventDefault(){}})
+  const wheel=opts=>layer.dispatchEvent(new w.WheelEvent('wheel',{deltaY:-200,bubbles:true,cancelable:true,...opts}))
+  const width=()=>parseFloat(layer.parentElement.style.width)
+  const fit=width()
+  assert.equal(wheel({}),true)
+  assert.equal(wheel({metaKey:true}),false)
+  assert.ok(width()>fit)
+  layer.onpointerdown(pointer(60,60,0))
+  layer.onpointerup(pointer(80,80,0))
+  undo.click()
+  layer.onpointerdown(pointer(200,200))
+  assert.ok(main.classList.contains('pan'))
+  const x=main.scrollLeft,y=main.scrollTop
+  layer.onpointermove(pointer(125,150))
+  assert.deepEqual([main.scrollLeft-x,main.scrollTop-y],[75,50])
+  const before=width()
+  assert.equal(wheel({metaKey:true}),false)
+  assert.ok(width()>before)
+  const next=main.scrollLeft
+  layer.onpointerup(pointer(105,150))
+  assert.equal(main.scrollLeft-next,20)
+  assert.ok(!main.classList.contains('pan'))
+  assert.ok(undo.disabled&&!redo.disabled)
+  layer.onpointerdown(pointer(100,100))
+  layer.onpointercancel(pointer(100,100))
+  assert.ok(!main.classList.contains('pan'))
+  layer.onpointerdown(pointer(60,60,0))
+  layer.onpointerup(pointer(80,80,0))
+  assert.ok(!undo.disabled&&redo.disabled)
+})
 test('fullscreen marking keeps original resolution, retries refused paste and appends to the exact draft only',async t=>{
   const {d,point,space,root,dialog,click,draft,added,target}=markHarness(t)
   point(d.querySelector('span'));space()
@@ -2596,7 +2942,8 @@ test('fullscreen marking keeps original resolution, retries refused paste and ap
   assert.deepEqual(draft.attachmentIds,['old','new'])
   assert.equal(target.textContent,'已有草稿')
   assert.equal(dialog(),undefined)
-  assert.equal(viewer.host.isConnected,false)
+  assert.equal(viewer.host.isConnected,true)
+  assert.equal(viewer.querySelector('#stage .current img').alt,'b.png')
 })
 test('sidebar marking handles reversible clear, guards unsaved work and never falls back to another session',async t=>{
   const {mountNative,dialog,click,target,added,w}=markHarness(t)
@@ -2675,4 +3022,221 @@ test('native long text captures the parent viewport at its current scroll offset
   assert.match(svg,/top: -1000px/)
   assert.match(svg,/current/)
   assert.doesNotMatch(svg,/offscreen/)
+})
+
+function htmlPort(w,frame,gestures){
+  let channel
+  w.MessageChannel=class{
+    constructor(){
+      channel=this
+      this.port1={close:()=>this.closed=true,postMessage:value=>this.editing=value}
+      this.port2={}
+    }
+  }
+  w.ImageBitmap=class{
+    constructor(width=800,height=500){this.width=width;this.height=height}
+    close(){this.closed=true}
+  }
+  const requests=[]
+  Object.defineProperty(frame,'contentWindow',{value:{postMessage(message,target,ports){
+    if(gestures&&message==='dsh:mark-port'){
+      gestures.push(channel)
+      return
+    }
+    assert.equal(message,'dsh-file-preview:snapshot')
+    assert.equal(target,'*')
+    assert.equal(ports[0],channel.port2)
+    requests.push(channel)
+  }}})
+  return requests
+}
+
+test('live HTML forwards a quick Option stroke during capture and ignores page output commands',async t=>{
+  const {root,w}=showText(t,'page.html','<input value="initial">')
+  await wait()
+  const viewer=root(),frame=viewer.querySelector('iframe'),gestures=[]
+  const requests=htmlPort(w,frame,gestures)
+  frame.dispatchEvent(new w.Event('load'))
+  const editor=()=>viewer.querySelector('[data-preview-mark]')?.shadowRoot
+  const relay=type=>gestures[0].port1.onmessage({data:{type,button:0,pointerId:1,clientX:type==='pointerdown'?5:30,clientY:20}})
+  relay('pointerdown')
+  relay('pointermove')
+  relay('pointerup')
+  assert.equal(gestures[0].editing,true)
+  requests[0].port1.onmessage({data:{bitmap:new w.ImageBitmap()}})
+  await wait()
+  const undo=editor().querySelector('[title=撤销]')
+  assert.equal(undo.disabled,false)
+  relay('add')
+  relay('cancel')
+  assert.ok(editor())
+  relay('undo')
+  assert.equal(undo.disabled,true)
+  relay('escape')
+  assert.equal(editor(),undefined)
+  assert.equal(gestures[0].editing,false)
+  assert.equal(viewer.querySelector('iframe'),frame)
+  // Wheel first, then drag over the empty overlay before the bitmap arrives.
+  gestures[0].port1.onmessage({data:{type:'wheel',deltaY:100,clientX:15,clientY:15}})
+  const overlay=editor().querySelector('dialog')
+  for(const [type,x] of [['pointerdown',10],['pointerup',45]]){
+    overlay.dispatchEvent(new w.PointerEvent(type,{pointerId:3,clientX:x,clientY:x,composed:true,bubbles:true}))
+  }
+  requests[1].port1.onmessage({data:{bitmap:new w.ImageBitmap()}})
+  await wait()
+  assert.equal(editor().querySelector('[title=方框]').getAttribute('aria-pressed'),'true')
+  assert.equal(editor().querySelector('[title=撤销]').disabled,false)
+  editor().querySelector('[title=取消]').click()
+  relay('escape')
+  assert.equal(viewer.host.isConnected,true)
+})
+
+test('fullscreen HTML uses a per-click bitmap port and leaves the live frame intact on exit or cancellation',async t=>{
+  const {root,d,w}=showText(t,'page.html','<input value="initial">')
+  await wait()
+  const viewer=root(),frame=viewer.querySelector('iframe')
+  frame.dispatchEvent(new w.Event('load'))
+  const requests=htmlPort(w,frame)
+  const src=frame.srcdoc
+  const editor=()=>viewer.querySelector('[data-preview-mark]')?.shadowRoot
+  const pen=viewer.querySelector('[title="画笔标记"]')
+  assert.ok(!pen.hidden)
+  pen.click()
+  const bitmap=new w.ImageBitmap()
+  requests[0].port1.onmessage({data:{bitmap}})
+  await wait()
+  assert.ok(bitmap.closed&&requests[0].closed)
+  assert.equal(editor().querySelector('canvas').width,800)
+  editor().querySelector('[title="退出标记"]').click()
+  assert.equal(viewer.querySelector('iframe'),frame)
+  assert.equal(frame.srcdoc,src)
+  pen.click()
+  const oversized=new w.ImageBitmap(9000,3000)
+  requests[1].port1.onmessage({data:{bitmap:oversized}})
+  await wait()
+  assert.ok(oversized.closed)
+  assert.equal(editor().querySelector('canvas'),null)
+  assert.ok(editor().querySelector('[title="添加到对话"]').disabled)
+  editor().querySelector('[title="退出标记"]').click()
+  pen.click()
+  editor().querySelector('[title="退出标记"]').click()
+  assert.ok(requests[2].closed)
+  assert.equal(editor(),undefined)
+  assert.equal(viewer.querySelector('iframe'),frame)
+})
+
+for(const interactive of [false,true]){
+  test('direct sidebar HTML preserves the host script setting and offers marking, interactive='+interactive,async t=>{
+    const {w,d,workspace,tabHost,slots,definitions,mountNative}=harness(t)
+    const tab=mountNative('/demo/draft 1.html')
+    tab.querySelector('article').append(tabHost)
+    tabHost.dataset.sessionDocument=''
+    const definition=definitions.find(def=>def.extensions.includes('html'))
+    const events=[]
+    const address='dsh-resource://file/session/id//demo/draft%201.html'
+    workspace.readBytes=()=>({ok:true,value:{version:'current',data:new TextEncoder().encode('<script>window.ran=true</script><div>display</div>')}})
+    slots[definition.id]({
+      useTabInfo:()=>({tab:{id:'tab',contentId:address,signal:new w.AbortController().signal}}),
+      actions:{selected:()=>events.push('native')},
+      useInteractivePreview:fn=>fn(interactive),resourceAddress:address,
+      content:{kind:'renderer',revision:0,loaded:v=>events.push(v),failed:()=>events.push('error')}
+    })
+    await wait()
+    const frame=tabHost.shadowRoot.querySelector('iframe')
+    assert.equal(frame.getAttribute('sandbox'),interactive?'allow-scripts':'allow-same-origin')
+    assert.equal(frame.srcdoc.includes('window.ran=true'),interactive)
+    frame.dispatchEvent(new w.Event('load'))
+    await wait()
+    const pen=[...tab.querySelectorAll('header span')].map(el=>el.shadowRoot?.querySelector('[title="画笔标记"]')).find(Boolean)
+    assert.ok(pen)
+    if(interactive){
+      const requests=htmlPort(w,frame)
+      pen.click()
+      requests[0].port1.onmessage({data:{bitmap:new w.ImageBitmap()}})
+      await wait()
+      const editor=d.querySelector('[data-preview-mark]').shadowRoot
+      assert.ok(editor.querySelector('canvas'))
+      editor.querySelector('[title="退出标记"]').click()
+      assert.equal(tabHost.shadowRoot.querySelector('iframe'),frame)
+    }
+    assert.deepEqual(events,['current'])
+  })
+}
+
+test('HTML snapshot serializes current form and scroll state without mutating the document or exposing password values',async t=>{
+  const {w,root}=showText(t,'sample.html','<main>page</main>')
+  await wait()
+  const boot=root().querySelector('iframe').srcdoc.match(/<script>([\s\S]*?)<\/script>/)[1]
+  const dom=new JSDOM('<!doctype html><body><input value="old"><input type="password" value="secret"><input type="checkbox"><select><option>A</option><option>B</option></select><section><div>row</div></section></body>',{runScripts:'outside-only'})
+  const win=dom.window,doc=win.document
+  t.after(()=>win.close())
+  doc.getAnimations=()=>[]
+  win.HTMLCanvasElement.prototype.getContext=()=>({drawImage(){}})
+  let svg
+  win.HTMLImageElement.prototype.decode=async function(){svg=decodeURIComponent(this.src)}
+  const bitmap={}
+  win.createImageBitmap=async()=>bitmap
+  win.eval(boot)
+  const input=doc.querySelector('input'),section=doc.querySelector('section')
+  input.value='edited'
+  doc.querySelector('[type=checkbox]').checked=true
+  doc.querySelector('select').selectedIndex=1
+  section.scrollTop=80
+  win.scrollY=140
+  const before=doc.body.innerHTML
+  const replies=[]
+  const request=source=>win.dispatchEvent(new win.MessageEvent('message',{
+    source,data:'dsh-file-preview:snapshot',ports:[{postMessage:data=>replies.push(data),close(){}}]
+  }))
+  request(w)
+  await wait()
+  assert.equal(replies.length,0)
+  request(win.parent)
+  await wait()
+  assert.equal(replies[0].bitmap,bitmap)
+  assert.match(svg,/value="edited"/)
+  assert.match(svg,/checked=""/)
+  assert.match(svg,/selected="">B/)
+  assert.match(svg,/top: -140px/)
+  assert.match(svg,/translate: 0px -80px/)
+  assert.doesNotMatch(svg,/secret/)
+  assert.equal(doc.body.innerHTML,before)
+  assert.equal(section.scrollTop,80)
+  assert.equal(input.value,'edited')
+})
+
+test('confirmed sidebar HTML attachment follows the host script toggle and retains the pen in static mode',async t=>{
+  const entries=filesForSwitching()
+  entries[0].event.data.content[0].attachment.name='form.html'
+  let enabled=true,change
+  const {mount,tabHost,binding,w}=harness(t,entries,{},{
+    setup(ctx,services){
+      services.configForms={developerTools:{enabled:{
+        getSnapshot:()=>enabled,subscribe:fn=>{change=fn;return ()=>{change=null}}
+      }}}
+    }
+  })
+  binding.session.readAttachment=()=>({ok:true,value:{data:new TextEncoder().encode('<script>window.ran=true</script><input>')}})
+  mount()
+  await wait()
+  const root=tabHost.shadowRoot
+  const frame=root.querySelector('iframe')
+  assert.equal(frame.getAttribute('sandbox'),'allow-scripts')
+  assert.match(frame.srcdoc,/dsh-file-preview:snapshot/)
+  frame.dispatchEvent(new w.Event('load'))
+  const pen=root.querySelector('[title="画笔标记"]')
+  assert.equal(root.getElementById('expand').nextElementSibling,pen)
+  assert.equal(pen.getAttribute('aria-disabled'),'false')
+  enabled=false
+  change()
+  assert.equal(pen.hidden,false)
+  assert.equal(pen.getAttribute('aria-disabled'),'true')
+  await wait()
+  const replacement=root.querySelector('.pending iframe')
+  assert.equal(replacement.getAttribute('sandbox'),'allow-same-origin')
+  assert.doesNotMatch(replacement.srcdoc,/window.ran=true/)
+  replacement.dispatchEvent(new w.Event('load'))
+  assert.equal(root.querySelector('[title="画笔标记"]'),pen)
+  assert.equal(pen.getAttribute('aria-disabled'),'false')
+  assert.equal(frame.isConnected,false)
 })

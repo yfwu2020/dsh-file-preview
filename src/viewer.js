@@ -86,11 +86,11 @@ function highlight(i){
  const tip=$('exitTip'),defaultTip=tip.textContent
  const mark=markButton(root.querySelector('.tools'),()=>{
    motion.settle()
-   return {ctx,id,name:files[active].name,container:stage.querySelector('.current'),signal,onAdded:dispose}
- })
- $('openSide').before(mark)
+   return {ctx,id,name:files[active].name,container:stage.querySelector('.current'),signal,modal}
+ },stage,signal)
+ $('openSide').after(mark)
  const present=createStage(stage,read,f=>handoff(f,onNative),signal,{fullscreen:true,onShow(file,panel){
-   mark.hidden=!markSource(panel)
+   mark.setAttribute('aria-disabled',String(!markSource(panel)))
    tip.textContent=panel.querySelector('img.hero')?'图片上 '+zoomWheelLabel()+' + 滚轮缩放　·　双击复位　·　空白处滚轮翻页　·　空格退出':
      panel.querySelector('.model')?'拖动旋转　·　滚轮缩放　·　双击复位　·　空格退出':defaultTip
    motion.show(file,panel)
@@ -107,7 +107,7 @@ function select(i,ensure=false){
  $('name').textContent=f.name;$('source').textContent=f.from;
  label.data=(i+1)+' / '+files.length;
  $('download').href='#';$('download').download=f.name;
- mark.hidden=true
+ mark.setAttribute('aria-disabled','true')
  present(f);
  if(prev>=0)requestMotion();else drawLift(0,true);
 }
@@ -286,7 +286,7 @@ viewer.addEventListener('wheel',e=>{
  $('openSide').onclick=()=>handoff(files[active],onSide)
  // Only the currently focused, visible sandbox can dismiss this viewer.
  listen('message',e=>{
-   if(e.origin!=='null'||e.data!=='dsh-file-preview:close')return
+   if(marking()||e.origin!=='null'||e.data!=='dsh-file-preview:close')return
    const frame=stage.querySelector('.current iframe[sandbox="allow-scripts"]')
    if(frame&&root.activeElement===frame&&e.source===frame.contentWindow)closeView()
  })
@@ -313,7 +313,7 @@ viewer.addEventListener('wheel',e=>{
    e.preventDefault()
    if(key===' '||key==='Escape'){if(!e.repeat)closeView();return}
    if(key==='Tab'){
-     const controls=[...(older.hidden?[]:[older]),...(mark.hidden?[]:[mark]),$('openSide'),$('download'),$('close'),cells[active],
+     const controls=[...(older.hidden?[]:[older]),$('openSide'),mark,$('download'),$('close'),cells[active],
        ...stage.querySelectorAll('.current .markdown [role=link]')]
      const i=controls.indexOf(root.activeElement)
      const next=controls[i<0?0:(i+(e.shiftKey?controls.length-1:1))%controls.length]

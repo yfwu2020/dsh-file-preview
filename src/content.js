@@ -1,3 +1,5 @@
+import {connectFrameGestures} from './mark-gestures.js'
+import {workspaceRequest} from './workspace.js'
 import {bindPhotoZoom} from './image-fit.js'
 import {showPDF} from './pdf.js'
 import {panelData} from './promotion.js'
@@ -36,7 +38,7 @@ export function createReader(ctx,id,signal){
     }
     lifetime.throwIfAborted()
     if(!result?.ok&&f.path){
-      try{result=await ctx.get('remote').workspaceFiles.readBytes(id,f.path,head?{range:{offset:0,length:16384}}:{},lifetime)}
+      try{result=await workspaceRequest(ctx,'readBytes',id,f.path,head?{range:{offset:0,length:16384}}:{},lifetime)}
       catch(error){if(!f.previewAttachment)throw error}
       if(result?.ok)disk=result.value
       lifetime.throwIfAborted()
@@ -90,7 +92,9 @@ export function staticPage(text,signal,onFit){
   // The host needs read access for layout measurement only. Scripts,
   // forms, popups and external loads stay disabled.
   frame.setAttribute('sandbox','allow-same-origin')
-  frame.addEventListener('load',()=>fitHTML(frame,signal,onFit),{once:true,signal})
+  frame.addEventListener('load',()=>{
+    fitHTML(frame,signal,onFit)
+  },{once:true,signal})
   frame.setAttribute('referrerpolicy','no-referrer')
   frame.title='网页静态预览'
   // A template is inert even for images. Remove navigations before rendering.
@@ -155,8 +159,8 @@ export function mountPanel(f,read,openNative,signal,ready,fullscreen=false){
     fallback(f.name)
     return wrap
   }
-  const deferred=!fullscreen&&f.kind==='网页'&&f.path&&!!wrap.moveBefore
-  const scoped=f.quickText||((fullscreen||deferred)&&f.kind==='网页')
+  const deferred=!fullscreen&&!f.htmlMode&&f.kind==='网页'&&f.path&&!!wrap.moveBefore
+  const scoped=f.quickText||((fullscreen||deferred||f.htmlMode==='interactive')&&f.kind==='网页')
   const load=()=>read(f,scoped?{pageSignal:signal}:undefined).then(result=>{
     const {url,text,partial,html,clipped}=result
     if(!fullscreen&&(result.version||result.capture))panelData.set(wrap,result)
@@ -189,6 +193,7 @@ export function mountPanel(f,read,openNative,signal,ready,fullscreen=false){
         }
         result.loaded=()=>{if(requested)result.activate()}
       }else el=html!==undefined?interactivePage(html,signal):staticPage(text,signal)
+      el.addEventListener('load',()=>connectFrameGestures(el),{once:true})
     }else if(f.kind==='其他'){
       fallback(f.name+' · 此格式可下载查看')
       return

@@ -7,7 +7,7 @@ export function createStage(container,read,openNative,signal,{cacheSize=0,fadeIn
   const positions=new Map(),cache=new Map()
   let current,pending,transition,lastRequest=-Infinity
   // A read-only first screen must never satisfy a request for a whole file.
-  const key=file=>file.quickText?'head:'+file.id:file.id
+  const key=file=>file.quickText?'head:'+file.id:file.htmlMode==='interactive'?'interactive:'+file.id:file.id
   const remember=({file,panel})=>{
     positions.set(key(file),[panel.querySelector('.paper,.site.pdf')?.scrollTop||0,panel.scrollLeft,panel.scrollTop])
     panel.querySelectorAll('video,audio').forEach(el=>el.pause())

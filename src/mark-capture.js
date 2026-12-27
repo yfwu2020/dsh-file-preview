@@ -1,10 +1,12 @@
+import {captureHTML} from './html-snapshot.js'
+
 // Work only from an already displayed preview. Never capture the app window,
 // follow an embedded URL, or use another tab's page when a render is pending.
 const paperSelector='.paper,[data-document-markdown],[data-textpreview-plain],[data-code-preview]'
 const sheetSelector='[data-excel-preview] canvas.fortune-sheet-canvas'
 const pdfSelector='.site.pdf,[data-pdf-preview]'
 export function markSource(container){
-  return container?.querySelector('img.hero,[data-image-preview] img,'+pdfSelector+','+sheetSelector+','+paperSelector)
+  return container?.querySelector('iframe.site,img.hero,[data-image-preview] img,'+pdfSelector+','+sheetSelector+','+paperSelector)
 }
 
 function surface(w,h){
@@ -16,7 +18,7 @@ function surface(w,h){
   return canvas
 }
 
-function currentPage(port){
+function currentPage(port,point){
   const box=(port.closest('[data-document-zoom-scrollport]')||port).getBoundingClientRect()
   let best,area=0
   for(const page of port.querySelectorAll('[data-page],[data-pdf-page]')){
@@ -24,6 +26,10 @@ function currentPage(port){
     if(r.top>=box.bottom)break
     const visible=Math.max(0,Math.min(r.bottom,box.bottom)-Math.max(r.top,box.top))*
       Math.max(0,Math.min(r.right,box.right)-Math.max(r.left,box.left))
+    if(point&&point.clientY>=r.top&&point.clientY<=r.bottom&&point.clientX>=r.left&&point.clientX<=r.right){
+      best=page
+      break
+    }
     if(visible>area){area=visible;best=page}
   }
   const canvas=best?.querySelector('canvas')
@@ -144,23 +150,24 @@ async function paperImage(paper){
   g.fillStyle=background
   g.fillRect(0,0,canvas.width,canvas.height)
   g.drawImage(image,0,0)
-  return {canvas,lines}
+  return {canvas,lines,slice:{x:box.left-rect.left,y:box.top-rect.top,width,height}}
 }
 
-export async function captureMark(source,name){
+export async function captureMark(source,name,signal,point){
   if(!source?.isConnected)throw Error('请等待预览加载完成')
-  let canvas,page,lines
-  if(source.matches(paperSelector))({canvas,lines}=await paperImage(source))
+  let canvas,page,lines,partial,slice,target=source
+  if(source.matches('iframe.site'))({canvas,partial}=await captureHTML(source,signal))
+  else if(source.matches(paperSelector))({canvas,lines,slice}=await paperImage(source))
   else{
     let image=source
     if(source.matches(pdfSelector)){
-      const current=currentPage(source)
-      image=current.canvas
+      const current=currentPage(source,point)
+      target=image=current.canvas
       page=current.page
     }
     canvas=surface(image.naturalWidth??image.width,image.naturalHeight??image.height)
     canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height)
   }
   const base=lines?name+lines:(name.replace(/\.[^.]+$/,'')||name)
-  return {canvas,name:base+(page?'-第'+page+'页':'')+'-标记.png'}
+  return {canvas,target,slice,partial,name:base+(page?'-第'+page+'页':'')+'-标记.png'}
 }

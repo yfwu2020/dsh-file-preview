@@ -1,9 +1,10 @@
-import {marking,nativeMark} from './mark.js'
+import {marking} from './mark.js'
+import {createNativeToolbar} from './native-toolbar.js'
 import {watchNativeImage} from './image-fit.js'
 import {registerShared} from './shared-preview.js'
 import {sourceFor} from './origin.js'
 import {watchNativeHTML} from './native-html.js'
-import {watchFailures} from './recovery.js'
+import {watchPreviews} from './recovery.js'
 import {openFile} from './navigation.js'
 import {createElement as h,useLayoutEffect,useRef,useState} from 'react'
 import {editable,matchFile,snapshot} from './session.js'
@@ -12,7 +13,7 @@ import {mountSidebar} from './sidebar.js'
 
 const ID='@yfwu2020/dsh-file-preview'
 const KIND='session-preview'
-export const inject=['slots','sessions','conversation','uiConversation','remote','remote.workspaceFiles','sidebarRight','sidebarRightTabs','documentPreviews','fileDrag']
+export const inject=['slots','sessions','configForms','conversation','uiConversation','remote','remote.workspaceFiles','sidebarRight','sidebarRightTabs','documentPreviews','fileDrag']
 
 function Icon(){
   return h('svg',{viewBox:'0 0 24 24',width:17,height:17,fill:'none',stroke:'currentColor',strokeWidth:1.65,strokeLinejoin:'round'},
@@ -89,6 +90,7 @@ export function apply(ctx){
   // The toolbar slot may be absent when stat fails, or remain mounted
   // when stat succeeds but a byte read fails. Share one switcher per frame.
   const panes=new WeakMap()
+  const nativeToolbar=createNativeToolbar(ctx)
   function connect(frame,id,path,copy){
     const content=frame?.querySelector('[data-textpreview-content]')
     const tabId=frame?.closest('[data-sidebar-right-tab]')?.dataset.sidebarRightTab
@@ -100,7 +102,8 @@ export function apply(ctx){
       const host=document.createElement('div')
       host.setAttribute('data-session-switcher','')
       const state={}
-      const removeMark=nativeMark(ctx,id,path,content,copy)
+      const toolbar=nativeToolbar.attach(frame)
+      const removeMark=toolbar?.bindMark(frame,id,path,content,copy)
       const stopFitting=copy?undefined:
         /\.x?html?$/i.test(path)?watchNativeHTML(content):
         /\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif)$/i.test(path)?watchNativeImage(content):undefined
@@ -121,7 +124,7 @@ export function apply(ctx){
           if(body?.clientWidth)host.style.width=body.clientWidth+'px'
         })
         if(body&&body!==host)fit.observe(body)
-        const dispose=mountSidebar({host,ctx,id,files,state,native:true,
+        const dispose=mountSidebar({host,ctx,id,files,state,native:true,toolbar,
           ...actions(id,tabId,files,state)
         })
         return ()=>{fit.disconnect();dispose();host.remove()}
@@ -192,7 +195,7 @@ export function apply(ctx){
     id:ID,kind:KIND,multiple:true,title:()=>'文件预览',
     guide:[{order:42,title:()=>'文件预览',description:()=>'按会话顺序找回、预览和切换文件',icon:Icon}]
   }),'file-preview.tabs')
-  ctx.effect(()=>watchFailures(ctx,previous,connect),'file-preview.recovery')
+  ctx.effect(()=>watchPreviews(ctx,previous,connect,nativeToolbar),'file-preview.recovery')
   const tools='sidebar.right.tab.document.actions'
   ctx.effect(()=>ctx.slots.inject(tools,()=>ctx.slots.register({name:tools,id:ID},DocumentTools)),tools)
   for(const [name,component] of [['sidebar.right.pane.tab',Body],['sidebar.right.pane.tab.title',Title]]){

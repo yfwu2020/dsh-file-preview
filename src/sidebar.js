@@ -1,7 +1,7 @@
 import {markButton} from './mark.js'
 import {markSource} from './mark-capture.js'
 import {currentImage,claim,panelData} from './promotion.js'
-import {fittedWidth,isZoomWheel} from './image-fit.js'
+import {bindImagePan,fittedWidth,isZoomWheel} from './image-fit.js'
 import {holdPanel} from './handoff.js'
 import {navigation} from './navigation.js'
 import {bindTheme,statusFor} from './theme.js'
@@ -16,7 +16,7 @@ import base from './preview.css'
 import css from './sidebar.css'
 import html from './sidebar.html'
 
-export function mountSidebar({host,ctx,id,files,state,onNative,onPreview,onNew,onChange,onSelect,onHistory,native=false,indexOnly=false}){
+export function mountSidebar({host,ctx,id,files,state,onNative,onPreview,onNew,onChange,onSelect,onHistory,toolbar,native=false,indexOnly=false}){
   const root=host.shadowRoot||host.attachShadow({mode:'open'})
   root.innerHTML=html
   root.prepend(make('style','',base+reading+css+quickSource))
@@ -29,32 +29,10 @@ export function mountSidebar({host,ctx,id,files,state,onNative,onPreview,onNew,o
   let displayed=-1,fan
   bindTheme(root,signal,()=>fan?.refresh())
   const navigate=navigation(signal,statusFor(work,signal))
-  const swap=$('swap')
+  let swap=$('swap')
   const nativeCopy=native&&files.some(f=>f.id===state.current&&f.savedCopy)
   if(native){
-    // Keep DSH's path, toolbar and file tree intact. Move the original
-    // switch button only, before the path in the native header.
-    const frame=host.closest('[data-textpreview-state]')
-    const header=frame?.querySelector('[data-textpreview-path]')?.parentElement||frame?.querySelector('header')
-    if(header){
-      const seat=make('span')
-      seat.dataset.sessionSwap=''
-      seat.style.cssText='display:inline-flex;flex:none;margin-right:4px'
-      const shadow=seat.attachShadow({mode:'open'})
-      bindTheme(shadow,signal)
-      swap.className='header-swap'
-      swap.type='button'
-      shadow.append(swap)
-      if(nativeCopy){
-        const label=make('span','','会话副本')
-        label.style.cssText='font-size:11px;color:var(--dim);white-space:nowrap;margin:0 5px'
-        label.title='原文件暂不可用，显示会话中保留的内容'
-        shadow.append(label)
-        seat.style.alignItems='center'
-      }
-      header.prepend(seat)
-      signal.addEventListener('abort',()=>seat.remove(),{once:true})
-    }
+    if(toolbar)swap=toolbar.bindSwap(swap,nativeCopy,signal)
     work.classList.add('native-tools')
     work.querySelector('header').hidden=true
     art.hidden=art.inert=!nativeCopy
@@ -168,6 +146,7 @@ export function mountSidebar({host,ctx,id,files,state,onNative,onPreview,onNew,o
       panel.scrollTop+=after.top+(event.clientY-before.top)*after.height/before.height-event.clientY
     }
   }
+  bindImagePan(art,signal)
   art.addEventListener('wheel',e=>{
     if(!e.deltaY||!isZoomWheel(e))return
     const panel=art.querySelector('.current')
@@ -182,12 +161,10 @@ export function mountSidebar({host,ctx,id,files,state,onNative,onPreview,onNew,o
   },{capture:true,signal})
   const mark=markButton(work.querySelector('header'),()=>{
     fan.finish()
-    return {ctx,id,name:files[active].name,container:art.querySelector('.current'),signal,pane:host}
-  })
-  $('expand').before(mark)
-  mark.hidden=true
+    return {ctx,id,name:files[active].name,container:art.querySelector('.current'),signal,pane:art}
+  },native?null:art,signal)
   const present=createStage(art,read,f=>navigate(request=>onNative(f,request)),signal,{cacheSize:8,fadeIn:true,onShow:(file,panel)=>{
-    mark.hidden=file.id!==files[active].id||!markSource(panel)
+    mark.setAttribute('aria-disabled',String(file.id!==files[active].id||!markSource(panel)))
     panel.dataset.fileId=file.id
     if(nativeCopy&&file.id===files[active].id)host.dataset.copyReady=''
     panel.classList.toggle('native-image',!!file.path&&file.kind==='图片')
@@ -227,10 +204,21 @@ export function mountSidebar({host,ctx,id,files,state,onNative,onPreview,onNew,o
     queued.sort((a,b)=>Math.abs(a-center)-Math.abs(b-center))
     pump()
   }
+  // Pathless HTML stays in this pane. A hovered attachment must never start
+  // scripts, even if the host permits them for confirmed documents.
+  const interactive=ctx.get('configForms')?.developerTools?.enabled
+  if(!native&&!indexOnly&&interactive&&files.some(f=>!f.path&&f.kind==='网页')){
+    const unsubscribe=interactive.subscribe(()=>{
+      if(displayed!==active||files[active].kind!=='网页'||files[active].path)return
+      displayed=-1
+      show(active)
+    })
+    signal.addEventListener('abort',unsubscribe,{once:true})
+  }
   function show(i){
     if(i===displayed||signal.aborted)return
     displayed=i
-    mark.hidden=true
+    mark.setAttribute('aria-disabled','true')
     const f=files[i],isImage=f.kind==='图片'
     $('filename').textContent=f.name+(f.from==='会话副本'?' · 会话副本':'')
     const zoomable=isImage&&(!native||nativeCopy&&i===active)
@@ -240,8 +228,10 @@ export function mountSidebar({host,ctx,id,files,state,onNative,onPreview,onNew,o
       art.hidden=i===active&&!nativeCopy
       art.inert=i!==active||!nativeCopy
     }
-    if(!indexOnly&&!art.hidden)present(sidebarFile(f,i!==active))
-    else if(art.hidden)present.suspend()
+    if(!indexOnly&&!art.hidden){
+      const attachment=!f.path&&f.kind==='网页'&&i===active&&interactive?.getSnapshot()===true
+      present(attachment?{...f,htmlMode:'interactive'}:sidebarFile(f,i!==active))
+    }else if(art.hidden)present.suspend()
   }
   function closeMap(){
     if(indexOnly)return

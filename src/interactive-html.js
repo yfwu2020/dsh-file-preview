@@ -1,3 +1,5 @@
+import {optionRelay} from './mark-gestures.js'
+import {snapshotHTML,listenForSnapshot} from './html-snapshot.js'
 import {fitHTML} from './fit-html.js'
 
 // Runs entirely inside the opaque frame. Keep both functions self-contained.
@@ -21,8 +23,9 @@ const policy=[
   "img-src data: blob:", "font-src data: blob:", "media-src data: blob:",
   "worker-src blob:", "connect-src data: blob:", "frame-src 'none'", "object-src 'none'"
 ].join('; ')
+const capture=';('+optionRelay+')(window);('+listenForSnapshot+')('+snapshotHTML+');'
 const prefix=`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">
-<style>html{overscroll-behavior:contain}</style><script>(${bootstrap})(${fitHTML})</script>`
+<style>html{overscroll-behavior:contain}</style><script>(${bootstrap})(${fitHTML})${capture}</script>`
 
 export function interactivePage(html,signal){
   const frame=document.createElement('iframe')
@@ -79,6 +82,6 @@ export function deferredPage(html){
   const nonce=crypto.randomUUID().replaceAll('-','')
   const gated=policy.replace("script-src 'unsafe-inline' data: blob:","script-src 'nonce-"+nonce+"'")
   frame.srcdoc='<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+gated+
-    '"><style>html{overscroll-behavior:contain}</style><script nonce="'+nonce+'">('+deferredBoot+')('+fitHTML+')</script>'+html
+    '"><style>html{overscroll-behavior:contain}</style><script nonce="'+nonce+'">('+deferredBoot+')('+fitHTML+')'+capture+'</script>'+html
   return frame
 }

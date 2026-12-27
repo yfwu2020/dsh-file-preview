@@ -3,7 +3,7 @@ import {resolvePath,sessionDirectory,snapshot} from './session.js'
 
 // When DSH cannot stat an old tab it omits the document actions slot.
 // Offer recovery only on empty failures for files actually in this session.
-export function watchFailures(ctx,previous,connect){
+export function watchPreviews(ctx,previous,connect,tools){
   const selector='div[data-textpreview-failed]'
   const attached=new Map()
   const unsubscribe=onCaptureChange((session,tab,file)=>{
@@ -90,10 +90,20 @@ export function watchFailures(ctx,previous,connect){
       attached.delete(node)
     }})
   }
+  // The native header can appear before the document actions slot.
+  const controls='[data-textpreview-path],[data-textpreview-tool="reload"]'
+  const targets=selector+','+controls
   function scan(el){
-    if(el.nodeType!==1)return
-    if(el.matches(selector))attach(el)
-    el.querySelectorAll(selector).forEach(attach)
+    if(el.nodeType!==1||!el.isConnected)return
+    if(el.matches(targets))visit(el)
+    el.querySelectorAll(targets).forEach(visit)
+  }
+  function visit(el){
+    const toolbar=tools.attach(el.closest('[data-textpreview-state]'))
+    if(el.matches(selector)){
+      toolbar?.refreshApp()
+      attach(el)
+    }
   }
   const observer=new MutationObserver(records=>{
     for(const [node,entry] of attached){
@@ -103,8 +113,9 @@ export function watchFailures(ctx,previous,connect){
       if(record.type==='attributes')scan(record.target)
       else record.addedNodes.forEach(scan)
     }
+    tools.prune()
   })
   observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-textpreview-url','data-textpreview-failed']})
   scan(document.body)
-  return ()=>{unsubscribe();observer.disconnect();for(const entry of attached.values())entry.remove()}
+  return ()=>{unsubscribe();observer.disconnect();for(const entry of attached.values())entry.remove();tools.prune(true)}
 }

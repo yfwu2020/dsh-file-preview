@@ -1,3 +1,4 @@
+import {workspaceRequest} from './workspace.js'
 import {createElement as h,useLayoutEffect,useRef,useState} from 'react'
 import {documentStore,hideDuplicateViewers,useNativeViewer} from './picture-viewer.js'
 import {panelData,claim,pendingCopy,publishImage,pictures,sources,markdown,pages,models} from './promotion.js'
@@ -5,7 +6,7 @@ import {decorateMarkdown} from './resources.js'
 import {createReader,make,mountPanel} from './content.js'
 import {classify,resolvePath,sessionDirectory} from './session.js'
 import {bindTheme} from './theme.js'
-import {fittedWidth,isZoomWheel} from './image-fit.js'
+import {bindImagePan,fittedWidth,isZoomWheel} from './image-fit.js'
 import {quickSource} from './quick-source.js'
 import {renderText} from './render-text.js'
 import base from './preview.css'
@@ -100,22 +101,10 @@ function imageTools(root,panel,image,signal){
   panel.addEventListener('wheel',e=>{
     if(!e.deltaY||!isZoomWheel(e))return
     e.preventDefault()
+    e.stopPropagation()
     zoom(Math.exp(Math.max(-.4,Math.min(.4,-e.deltaY*.002))),e)
   },{passive:false,signal})
-  let pan
-  image.addEventListener('pointerdown',e=>{
-    if(e.button!==0||e.altKey||!manual||
-      (panel.scrollWidth<=panel.clientWidth&&panel.scrollHeight<=panel.clientHeight))return
-    e.preventDefault()
-    image.setPointerCapture(e.pointerId)
-    pan=[panel.scrollLeft+e.clientX,panel.scrollTop+e.clientY]
-  },{signal})
-  image.addEventListener('pointermove',e=>{
-    if(!pan||!image.hasPointerCapture(e.pointerId))return
-    panel.scrollLeft=pan[0]-e.clientX
-    panel.scrollTop=pan[1]-e.clientY
-  },{signal})
-  image.addEventListener('lostpointercapture',()=>{pan=null},{signal})
+  bindImagePan(panel,signal,()=>manual)
   zoom()
 }
 
@@ -142,13 +131,12 @@ function extend(target,full){
 }
 const limit=2*1024*1024
 async function documentBytes(ctx,file,head,signal){
-  const api=ctx.get('remote').workspaceFiles
   if(head&&!head.clipped)return head
   const parts=head?[head.head]:[]
   let version=head?.version,offset=head?.head.length||0,clipped=false
   do{
     const range={offset,length:Math.min(65536,limit-offset)}
-    const result=await api.readBytes(file.id,file.path,{range},signal)
+    const result=await workspaceRequest(ctx,'readBytes',file.id,file.path,{range},signal)
     signal.throwIfAborted()
     if(!result.ok)throw Error('read')
     const data=result.value
@@ -193,7 +181,7 @@ function finishText(panel,file,data,wrap){
   return paper||full
 }
 
-function mount(ctx,host,props,tab,version,setMenu,connect,manual){
+function mount(ctx,host,props,tab,version,setMenu,connect,manual,interactive){
   const {resourceAddress:address,content,scrollportRef}=props
   const lifetime=new AbortController(),{signal}=lifetime
   const root=host.shadowRoot||host.attachShadow({mode:'open'})
@@ -237,12 +225,14 @@ function mount(ctx,host,props,tab,version,setMenu,connect,manual){
           else if(file.kind!=='网页')art.append(entry.panel)
           else throw Error('frame move unsupported')
         }finally{entry.release()}
-        entry.data.activate?.()
+        if(file.kind!=='网页'||interactive)entry.data.activate?.()
         ready(entry.data.version,entry.panel.querySelector('.pdf')||entry.panel)
         return
       }
-      // Keep normal HTML/PDF opens and existing native tools under DSH.
-      if(!manual&&file.kind!=='3D 模型'&&useNativeViewer(ctx,props,tab,file.path))return
+      // HTML needs the snapshot bridge from the first paint. Switching viewers
+      // on the first pen click would destroy form values and scroll positions.
+      if(file.kind==='网页')file.htmlMode=interactive?'interactive':'static'
+      if(!manual&&file.kind==='PDF'&&useNativeViewer(ctx,props,tab,file.path))return
       const reader=createReader(ctx,file.id,signal)
       const panel=mountPanel(file,reader,null,signal,()=>{
         if(signal.aborted)return
@@ -329,29 +319,29 @@ export function registerShared(ctx,id,connect){
     const {tab}=props.useTabInfo()
     const {resourceAddress:address,content}=props
     const meta=props.useResource?.(address)
+    const interactive=props.useInteractivePreview?.(value=>value)===true
     const manual=props.useStore?.(s=>s?.byTab?.[tab.id]?.rendererId)?.startsWith(id+'/')
     const visible=!/\.(?:stl|obj|glb)$/i.test(address)||tab.visible!==false
     const menu=props.useContextMenu?.()
     const [image,setImage]=useState(null)
     useLayoutEffect(()=>{
       if(content.kind!=='renderer'||!visible)return
-      return mount(ctx,host.current,props,tab,meta?.value?.version,setImage,connect,manual)
-    },[address,tab.signal,content.kind,content.revision,visible])
+      return mount(ctx,host.current,props,tab,meta?.value?.version,setImage,connect,manual,interactive)
+    },[address,tab.signal,content.kind,content.revision,visible,interactive])
     const trigger=image&&image.address===address?menu?.getTriggerProps({kind:'image',value:{
       sessionId:image.sessionId,path:image.path,url:image.url,mediaType:image.mediaType
     }}):{}
     return h('div',{...trigger,ref:host,'data-session-document':'','data-wrap':String(props.wrap!==false)})
   }
-  const types=[['model',models],['picture',pictures],['markdown',markdown],['source',sources],['pdf',['pdf']]]
-  // Loading a moved iframe again loses the document state. Leave those
-  // suffixes entirely to the builtins on engines without atomic moves.
-  if(Element.prototype.moveBefore)types.push(['page',pages])
+  const types=[['model',models],['picture',pictures],['markdown',markdown],['source',sources],['pdf',['pdf']],['page',pages]]
   for(const [kind,extensions] of types){
     const key=id+'/'+kind
     ctx.effect(()=>ctx.slots.inject(name,()=>{
       const store=documentStore(ctx)
-      const unregister=ctx.slots.register({name,key,store},SharedBody)
-      const restore=store&&hideDuplicateViewers(ctx.get('documentPreviews'),key,extensions)
+      const options={name,key,store}
+      if(kind==='page')options.inject=()=>({hooks:{interactivePreview:ctx.get('configForms').developerTools.enabled}})
+      const unregister=ctx.slots.register(options,SharedBody)
+      const restore=store&&kind!=='page'&&hideDuplicateViewers(ctx.get('documentPreviews'),key,extensions)
       return ()=>{if(restore)restore();unregister()}
     }),'file-preview.'+kind+'-body')
     ctx.effect(()=>ctx.get('documentPreviews').register({

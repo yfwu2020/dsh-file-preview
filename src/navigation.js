@@ -1,3 +1,4 @@
+import {workspaceRequest} from './workspace.js'
 // A file-backed selection always targets DSH's document tab. If the path
 // disappeared, let the native failure surface recover the exact occurrence.
 // Keep only weak references to checked bytes, never a permanent byte cache.
@@ -17,7 +18,7 @@ export async function openFile(ctx,id,file,placement,signal,{beforeOpen,preview}
   if(cancelled())return false
   let disk,captured
   if(file.path){
-    try{disk=await ctx.get('remote').workspaceFiles.stat(id,file.path,signal)}catch{}
+    try{disk=await workspaceRequest(ctx,'stat',id,file.path,signal)}catch{}
     if(cancelled())return false
   }
   if(!disk?.ok){

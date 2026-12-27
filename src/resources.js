@@ -1,3 +1,4 @@
+import {workspaceRequest} from './workspace.js'
 import {classify} from './session.js'
 import {openFile} from './navigation.js'
 
@@ -23,7 +24,7 @@ function resources(ctx,id,file,signal){
   let expanded=24*1024*1024
   let count=0,budget=16*1024*1024
   async function load(path,type){
-    const result=await ctx.get('remote').workspaceFiles.readBytes(id,path,{baseFile:file.path},signal)
+    const result=await workspaceRequest(ctx,'readBytes',id,path,{baseFile:file.path},signal)
     if(signal.aborted||!result?.ok||result.value.eof===false)return
     const bytes=result.value.data
     if(bytes.byteLength>budget)return

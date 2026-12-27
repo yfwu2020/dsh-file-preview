@@ -22,11 +22,48 @@ export function zoomWheelLabel(){
   return zoomModifier()==='metaKey'?'⌘':'Ctrl'
 }
 
+// Share middle-button panning across disk previews, uploads and session
+// copies. Use the actual scrollport so both axes work even with hidden bars.
+export function bindImagePan(container,signal,allowLeft){
+  let drag
+  container.addEventListener('pointerdown',e=>{
+    if(e.button!==1&&!(e.button===0&&!e.altKey&&allowLeft?.()))return
+    const image=e.target.closest('img.hero,[data-image-preview] img')
+    const panel=image?.closest('.panel,[data-document-zoom-scrollport]')
+    if(!panel||panel.scrollWidth<=panel.clientWidth&&panel.scrollHeight<=panel.clientHeight)return
+    e.preventDefault()
+    image.setPointerCapture(e.pointerId)
+    drag={id:e.pointerId,panel,x:e.clientX,y:e.clientY}
+  },{signal,capture:true})
+  container.addEventListener('pointermove',e=>{
+    if(!drag||e.pointerId!==drag.id)return
+    drag.panel.scrollLeft+=drag.x-e.clientX
+    drag.panel.scrollTop+=drag.y-e.clientY
+    drag.x=e.clientX
+    drag.y=e.clientY
+  },{signal})
+  const end=e=>{if(drag?.id===e.pointerId)drag=null}
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])container.addEventListener(type,end,{signal})
+}
+
 // The native viewer measures its scrollport for both layout and the zoom
 // percentage. Constrain that same measurement only while auto-fit is on.
 // Leave the native image, its drag handlers and manual zoom preferences alone.
 export function watchNativeImage(content){
+  const life=new AbortController()
+  bindImagePan(content,life.signal)
   let image,frame,port,restore,restoreBar
+  // DSH's built-in image viewer listens for Ctrl-wheel (including pinch).
+  // Forward Command only to its image scrollport, keeping DSH's zoom state.
+  content.addEventListener('wheel',e=>{
+    if(e.defaultPrevented||!port?.contains(e.target)||!e.deltaY||!e.metaKey||e.ctrlKey||!isZoomWheel(e))return
+    e.preventDefault()
+    e.stopPropagation()
+    port.dispatchEvent(new WheelEvent('wheel',{
+      ctrlKey:true,cancelable:true,deltaMode:e.deltaMode,deltaY:e.deltaY,
+      clientX:e.clientX,clientY:e.clientY
+    }))
+  },{passive:false,signal:life.signal})
   function fit(){
     if(!port)return
     const width=frame.dataset.documentZoomMode==='fit-width'&&!image.closest('[hidden]')
@@ -73,6 +110,7 @@ export function watchNativeImage(content){
   content.addEventListener('load',sync,true)
   sync()
   return ()=>{
+    life.abort()
     changes.disconnect()
     size.disconnect()
     content.removeEventListener('load',sync,true)
@@ -128,7 +166,7 @@ export function bindPhotoZoom(image,panel,signal){
     paint()
   },{signal})
   image.addEventListener('pointerdown',e=>{
-    if(e.button!==0||!panel.classList.contains('photo-zoom'))return
+    if((e.button!==0&&e.button!==1)||!panel.classList.contains('photo-zoom'))return
     e.preventDefault()
     image.setPointerCapture(e.pointerId)
     drag={id:e.pointerId,x:e.clientX,y:e.clientY}
