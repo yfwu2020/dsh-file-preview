@@ -2747,7 +2747,177 @@ test('sidebar replacements reuse the swap button and app frame across missing an
   assert.equal(tab.querySelector('[data-session-swap]'),null)
 })
 for(const side of [false,true]){
-  test('Option gestures mark in place, crop the draft and cancel without resetting the preview, sidebar='+side,async t=>{
+  test('multiple crops follow hover, allow multi-select and skip accepted files on retry, sidebar='+side,async t=>{
+    const {w,d,mountNative,dialog,click,point,space,root,target,draft,added}=markHarness(t)
+    if(side){
+      const tab=mountNative('/demo/b.png')
+      tab.querySelector('article').innerHTML='<div data-image-preview><img></div>'
+      await wait()
+      tab.querySelector('[data-session-mark]').shadowRoot.querySelector('button').click()
+    }else{
+      point(d.querySelector('span'));space()
+      root().querySelectorAll('.thumb')[2].click()
+      await wait()
+      root().querySelector('[title="画笔标记"]').click()
+    }
+    await wait()
+    const ui=dialog(),layer=ui.querySelector('canvas+canvas')
+    const left=side?600:0,top=side?76:0
+    for(const el of [layer,ui.querySelector('main'),ui.querySelector('dialog')])
+      el.getBoundingClientRect=()=>({left,top,width:800,height:450,right:left+800,bottom:top+450})
+    const send=(type,x,y,shiftKey=false)=>layer.dispatchEvent(new w.PointerEvent('pointer'+type,{
+      clientX:left+x,clientY:top+y,button:0,pointerId:1,bubbles:true,shiftKey,cancelable:true
+    }))
+    const paint=()=>new Promise(resolve=>w.requestAnimationFrame(resolve))
+    const rect=(x,y,r,b)=>{
+      send('down',x,y);send('up',r,b)
+      click('切换为截图')
+    }
+    send('down',100,385);send('up',500,385)
+    click('方框')
+    rect(50,45,230,165)
+    rect(155,110,395,270)
+    rect(480,120,600,290)
+    const batch=ui.querySelector('.batch')
+    assert.equal(batch.textContent,'全部加入 3')
+    click('撤销')
+    assert.equal(batch.textContent,'全部加入 2')
+    click('重做')
+    assert.equal(batch.textContent,'全部加入 3')
+    send('move',255,385)
+    await paint()
+    assert.equal(layer.title,'')
+    const plus=async(x,y,shift=false)=>{
+      send('move',x,y);await paint();await paint()
+      assert.match(layer.title,/加入/)
+      send('down',x,y,shift);send('up',x,y,shift)
+      await paint()
+    }
+    await plus(207,68,true)
+    await plus(577,143)
+    assert.equal(batch.textContent,'加入所选 2')
+    assert.equal(added.length,0)
+    const sizes=[]
+    w.HTMLCanvasElement.prototype.toBlob=function(fn){sizes.push([this.width,this.height]);fn(new w.Blob(['png']))}
+    let attempt=0
+    target.addEventListener('paste',()=>{
+      if(++attempt!==2)draft.attachmentIds=[...draft.attachmentIds,'png'+attempt]
+    })
+    batch.click();await wait()
+    assert.deepEqual(draft.attachmentIds,['old','png1'])
+    assert.equal(batch.textContent,'加入所选 1')
+    assert.match(ui.querySelector('[role=status]').textContent,/已加入 1 张/)
+    batch.click();await wait()
+    assert.equal(batch.textContent,'加入剩余 1')
+    await plus(372,133)
+    await wait()
+    assert.deepEqual(draft.attachmentIds,['old','png1','png3','png4'])
+    assert.deepEqual(sizes,[[360,240],[240,340],[240,340],[480,320]])
+    assert.deepEqual(added.map(file=>file.name),[1,3,3,2].map(i=>'b-标记-'+i+'.png'))
+    assert.equal(dialog(),undefined)
+  })
+  test('Option entry waits for a stroke, right drag edits it, hold creates a crop and pulling back cancels, sidebar='+side,async t=>{
+    const {w,d,mountNative,dialog,click,point,space,root,target,draft}=markHarness(t)
+    let image
+    if(side){
+      const tab=mountNative('/demo/b.png')
+      tab.querySelector('article').innerHTML='<div data-image-preview><img></div>'
+      await wait()
+      image=tab.querySelector('img')
+    }else{
+      point(d.querySelector('span'));space()
+      root().querySelectorAll('.thumb')[2].click()
+      await wait()
+      image=root().querySelector('#stage .current img.hero')
+    }
+    const left=side?687:0,top=side?76:0
+    const bounds=()=>({left,top,width:800,height:450,bottom:top+450,right:left+800})
+    image.getBoundingClientRect=bounds
+    let time=1000
+    w.performance.now=()=>time
+    const pointer=(el,type,x,y,button=0,altKey=false)=>el.dispatchEvent(new w.PointerEvent('pointer'+type,{
+      clientX:x+left,clientY:y+top,pointerId:1,button,altKey,bubbles:true,composed:true,cancelable:true
+    }))
+    pointer(image,'move',100,85,0,true)
+    assert.equal(dialog(),undefined)
+    pointer(image,'down',100,85,0,true)
+    pointer(image,'up',100,85)
+    await wait()
+    const ui=dialog(),layer=ui.querySelector('canvas+canvas')
+    for(const el of [layer,ui.querySelector('dialog'),ui.querySelector('main')])el.getBoundingClientRect=bounds
+    const undo=ui.querySelector('[title=撤销]')
+    assert.equal(undo.disabled,true)
+    pointer(layer,'down',100,85)
+    pointer(layer,'up',280,85)
+    assert.equal(undo.disabled,false)
+    const tone=()=>ui.querySelector('.swatch').style.getPropertyValue('--paint')
+    const start=tone()
+    pointer(layer,'down',150,85,2)
+    layer.dispatchEvent(new w.MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true}))
+    assert.equal(ui.querySelector('.menu').hidden,true)
+    pointer(layer,'move',210,53,2)
+    assert.notEqual(tone(),start)
+    assert.equal(ui.querySelector('.swatch small').textContent,'8 px')
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape'}))
+    assert.equal(tone(),start)
+    pointer(layer,'down',150,85,2)
+    pointer(layer,'up',210,53,2)
+    click('撤销')
+    assert.equal(undo.disabled,false)
+    click('撤销')
+    assert.equal(undo.disabled,true)
+    pointer(layer,'down',110,120,2)
+    pointer(layer,'up',110,120,2)
+    // Some platforms deliver contextmenu after pointerup.
+    layer.dispatchEvent(new w.MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true}))
+    await new Promise(resolve=>w.requestAnimationFrame(resolve))
+    assert.equal(ui.querySelector('#mix').hidden,false)
+    assert.equal(ui.querySelector('.menu').hidden,true)
+    layer.dispatchEvent(new w.WheelEvent('wheel',{altKey:true,deltaY:-100,bubbles:true,cancelable:true}))
+    assert.equal(ui.querySelector('#mix').hidden,false)
+    assert.equal(ui.querySelector('[title=画笔]').getAttribute('aria-pressed'),'true')
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape'}))
+    pointer(layer,'down',100,120)
+    time+=280
+    pointer(layer,'up',300,240)
+    const paint=()=>new Promise(resolve=>w.requestAnimationFrame(resolve))
+    await paint()
+    const mode=ui.querySelector('#mode')
+    assert.equal(mode.hidden,false)
+    const scroll=(el,deltaY,opts={})=>el.dispatchEvent(new w.WheelEvent('wheel',{
+      deltaY,clientX:left+180,clientY:top+165,bubbles:true,cancelable:true,...opts
+    }))
+    const size=()=>ui.querySelector('.measure').textContent
+    assert.equal(scroll(layer,80),false)
+    assert.equal(size(),'400 × 240')
+    assert.equal(scroll(layer,16),false)
+    click('撤销')
+    assert.equal(size(),'')
+    click('重做')
+    assert.equal(size(),'400 × 240')
+    assert.equal(scroll(mode,-65,{altKey:true}),true)
+    assert.equal(size(),'400 × 240')
+    assert.equal(scroll(mode,-65),false)
+    assert.equal(size(),'')
+    ui.querySelector('#asCrop').click()
+    await paint()
+    assert.equal(ui.querySelector('.measure').textContent,'400 × 240')
+    // The handle is inside the hovered screenshot, away from its resize corner.
+    pointer(layer,'down',277,143)
+    pointer(layer,'move',415,245)
+    pointer(layer,'up',280,145)
+    time+=300
+    await paint()
+    assert.deepEqual(draft.attachmentIds,['old'])
+    target.addEventListener('paste',()=>draft.attachmentIds=[...draft.attachmentIds,'clipped'])
+    pointer(layer,'down',277,143)
+    pointer(layer,'up',277,143)
+    await wait()
+    assert.deepEqual(draft.attachmentIds,['old','clipped'])
+    assert.equal(dialog(),undefined)
+    assert.ok(image.isConnected)
+  })
+  test('Option wheel never starts or switches tools, only More opens actions, crop and cancel preserve the preview, sidebar='+side,async t=>{
     const {w,d,mountNative,dialog,click,point,space,root,target,draft}=markHarness(t)
     let image
     if(side){
@@ -2772,19 +2942,28 @@ for(const side of [false,true]){
     const tool=()=>dialog().querySelector('.bar>button[aria-pressed=true]').title
     image.dispatchEvent(new w.WheelEvent('wheel',{...event,altKey:false,deltaY:20}))
     assert.equal(dialog(),undefined)
-    assert.equal(wheel(image),false)
+    assert.equal(wheel(image),true)
+    assert.equal(dialog(),undefined)
+    image.dispatchEvent(new w.PointerEvent('pointerdown',{...event,pointerId:1}))
+    image.dispatchEvent(new w.PointerEvent('pointerup',{...event,pointerId:1}))
     await wait()
     const layer=dialog().querySelector('canvas+canvas')
     assert.equal(dialog().querySelector('dialog').classList.contains('side'),side)
+    assert.equal(wheel(layer),true)
+    assert.equal(tool(),'画笔')
+    click('方框')
+    assert.equal(wheel(layer),true)
     assert.equal(tool(),'方框')
-    wheel(layer)
-    assert.equal(tool(),'箭头')
-    wheel(layer)
-    assert.equal(tool(),'截图')
     layer.getBoundingClientRect=()=>({left:0,top:0,width:800,height:450})
     const pointer=(x,y)=>({pointerId:1,button:0,clientX:x,clientY:y,preventDefault(){}})
     layer.onpointerdown(pointer(30,40))
+    layer.onpointermove(pointer(180,140))
+    const scroll=deltaY=>layer.dispatchEvent(new w.WheelEvent('wheel',{deltaY,bubbles:true,cancelable:true}))
+    assert.equal(scroll(90),false)
     layer.onpointerup(pointer(180,140))
+    assert.equal(dialog().querySelector('.measure').textContent,'300 × 200')
+    click('切换为方框')
+    click('切换为截图')
     layer.onpointerdown(pointer(180,140))
     layer.onpointerup(pointer(200,160))
     const size=()=>dialog().querySelector('.measure').textContent
@@ -2792,7 +2971,7 @@ for(const side of [false,true]){
     click('撤销')
     assert.equal(size(),'300 × 200')
     click('重做')
-    wheel(layer)
+    click('画笔')
     assert.equal(tool(),'画笔')
     layer.onpointerdown(pointer(70,80))
     layer.onpointerup(pointer(150,130))
@@ -2800,6 +2979,9 @@ for(const side of [false,true]){
     w.HTMLCanvasElement.prototype.toBlob=function(fn){exported=[this.width,this.height];fn(new w.Blob(['png']))}
     target.addEventListener('paste',()=>draft.attachmentIds=[...draft.attachmentIds,'crop'])
     assert.equal(right(layer),false)
+    assert.equal(right(dialog().querySelector('main')),false)
+    assert.equal(dialog().querySelector('[role=menu]').hidden,true)
+    click('更多操作')
     assert.equal(dialog().querySelector('[role=menu]').hidden,false)
     click('添加到对话')
     await wait()
@@ -2815,6 +2997,8 @@ for(const side of [false,true]){
     assert.equal(dialog().querySelector('[title=撤销]').disabled,false)
     assert.equal(dialog().querySelector('.selection').hidden,true)
     right(dialog().querySelector('canvas+canvas'))
+    assert.equal(dialog().querySelector('[role=menu]').hidden,true)
+    click('更多操作')
     click('取消')
     assert.equal(dialog(),undefined)
     assert.equal(image.isConnected,true)
@@ -2945,7 +3129,7 @@ test('fullscreen marking keeps original resolution, retries refused paste and ap
   assert.equal(viewer.host.isConnected,true)
   assert.equal(viewer.querySelector('#stage .current img').alt,'b.png')
 })
-test('sidebar marking handles reversible clear, guards unsaved work and never falls back to another session',async t=>{
+test('sidebar marking handles reversible clear, exits immediately and never falls back to another session',async t=>{
   const {mountNative,dialog,click,target,added,w}=markHarness(t)
   const tab=mountNative('/demo/b.png')
   const surface=tab.querySelector('article')
@@ -2955,7 +3139,7 @@ test('sidebar marking handles reversible clear, guards unsaved work and never fa
   tool.click()
   await wait()
   const layer=dialog().querySelector('canvas+canvas')
-  click('箭头')
+  click('画笔')
   layer.onpointerdown({pointerId:1,button:0,clientX:10,clientY:10,preventDefault(){}})
   layer.onpointerup({pointerId:1,clientX:50,clientY:30})
   const clear=dialog().querySelector('[title="清空标记"]')
@@ -2973,10 +3157,13 @@ test('sidebar marking handles reversible clear, guards unsaved work and never fa
   assert.match(dialog().querySelector('[role=status]').textContent,/原会话/)
   assert.equal(added.length,0)
   dialog().querySelector('dialog').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape'}))
-  assert.equal(dialog().querySelector('.confirm').hidden,false)
-  click('继续标记')
+  assert.equal(dialog(),undefined)
+  tool.click()
+  await wait()
+  const fresh=dialog().querySelector('canvas+canvas')
+  fresh.onpointerdown({pointerId:2,button:0,clientX:12,clientY:13,preventDefault(){}})
+  fresh.onpointerup({pointerId:2,clientX:40,clientY:30})
   click('退出标记')
-  click('放弃标记')
   assert.equal(dialog(),undefined)
   assert.ok(surface.isConnected)
 })
@@ -3076,15 +3263,19 @@ test('live HTML forwards a quick Option stroke during capture and ignores page o
   assert.equal(editor(),undefined)
   assert.equal(gestures[0].editing,false)
   assert.equal(viewer.querySelector('iframe'),frame)
-  // Wheel first, then drag over the empty overlay before the bitmap arrives.
+  // A stale frame cannot request capture through the old wheel message.
   gestures[0].port1.onmessage({data:{type:'wheel',deltaY:100,clientX:15,clientY:15}})
+  assert.equal(editor(),undefined)
+  assert.equal(requests.length,1)
+  // Keep an immediate stroke after button entry while the bitmap is in transit.
+  viewer.querySelector('[title="画笔标记"]').click()
   const overlay=editor().querySelector('dialog')
   for(const [type,x] of [['pointerdown',10],['pointerup',45]]){
     overlay.dispatchEvent(new w.PointerEvent(type,{pointerId:3,clientX:x,clientY:x,composed:true,bubbles:true}))
   }
   requests[1].port1.onmessage({data:{bitmap:new w.ImageBitmap()}})
   await wait()
-  assert.equal(editor().querySelector('[title=方框]').getAttribute('aria-pressed'),'true')
+  assert.equal(editor().querySelector('[title=画笔]').getAttribute('aria-pressed'),'true')
   assert.equal(editor().querySelector('[title=撤销]').disabled,false)
   editor().querySelector('[title=取消]').click()
   relay('escape')

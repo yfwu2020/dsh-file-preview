@@ -3,7 +3,7 @@ import {bindTheme,statusFor} from './theme.js'
 import {addMarkedImage} from './mark-attachment.js'
 import {captureMark,markSource} from './mark-capture.js'
 import {bindMarkGestures,receiveFrameGesture} from './mark-gestures.js'
-import {drawing} from './mark-drawing.js'
+import {drawing,brushPreview} from './mark-drawing.js'
 import {button} from './mark-ui.js'
 import css from './mark.css'
 
@@ -11,7 +11,7 @@ let active
 const starts=new WeakMap()
 export function marking(){return !!active}
 export function bindMarkSurface(surface,mark,signal){
-  bindMarkGestures(surface,mark,starts.get(mark),signal)
+  bindMarkGestures(surface,mark,starts.get(mark),signal,()=>!active&&brushPreview())
 }
 export function markButton(parent,options,surface,signal){
   const mark=button(parent,'画笔标记','pen',()=>start())
@@ -24,7 +24,7 @@ export function markButton(parent,options,surface,signal){
   }
   starts.set(mark,start)
   mark.setAttribute('aria-disabled','true')
-  mark.setAttribute('aria-description','Option + 滚轮切换工具，Option + 拖动直接标记')
+  mark.setAttribute('aria-description','Option 拖动画笔，按住片刻再拖出方框，右键调色')
   mark.onmousedown=e=>{if(e.button===0)e.preventDefault()}
   if(surface)bindMarkSurface(surface,mark,signal)
   return mark
@@ -64,9 +64,9 @@ function openMark({ctx,id,name,container,pane,signal,modal},initial){
   title.hidden=menu.hidden=true
   menu.setAttribute('role','menu')
   dialog.append(title,main,footer,menu)
-  footer.append(bar,choice,actions)
+  footer.append(bar,actions)
   const status=statusFor(dialog,life.signal)
-  let drawingState,shot,layer,busy=false,saved
+  let drawingState,shot,layer,busy=false
   function close(){
     if(life.signal.aborted)return
     signal.removeEventListener('abort',close)
@@ -75,38 +75,24 @@ function openMark({ctx,id,name,container,pane,signal,modal},initial){
     if(shot)shot.canvas.width=layer.width=0
     active=null
   }
-  const confirm=make('div','confirm'),box=make('div')
-  confirm.hidden=true
-  dialog.append(confirm)
-  confirm.append(box)
-  box.append(make('p','','放弃未导出的标记？'))
-  function dismiss(){
-    confirm.hidden=true
-    main.inert=footer.inert=false
-  }
-  button(box,'继续标记',null,dismiss)
-  button(box,'放弃标记',null,close).className='primary'
   function requestClose(){
-    if(busy&&drawingState||drawingState?.drawing())return
+    if(busy&&drawingState)return
+    if(drawingState?.escape())return
     if(!menu.hidden){menu.hidden=true;return}
-    if(!confirm.hidden)return dismiss()
-    if(!drawingState?.dirty()||saved===drawingState.last())return close()
-    main.inert=footer.inert=true
-    confirm.hidden=false
+    close()
   }
 
-  function showMenu(x,y){
-    if(!drawingState||busy||drawingState.drawing()||!confirm.hidden)return
-    menu.hidden=false
-    const r=dialog.getBoundingClientRect()
-    menu.style.left=Math.max(6,Math.min(x-r.left,r.width-menu.offsetWidth-6))+'px'
-    menu.style.top=Math.max(6,Math.min(y-r.top,r.height-menu.offsetHeight-6))+'px'
-  }
   const more=button(actions,'更多操作','more',()=>{
-    const r=more.getBoundingClientRect()
-    showMenu(r.right,r.top)
+    if(!drawingState||busy||drawingState.drawing())return
+    menu.hidden=!menu.hidden
+    if(menu.hidden)return
+    const r=more.getBoundingClientRect(),bounds=dialog.getBoundingClientRect()
+    const x=pane?r.right+10:r.left
+    const y=pane?r.top:r.top-menu.offsetHeight-10
+    menu.style.left=Math.max(6,Math.min(x-bounds.left,bounds.width-menu.offsetWidth-6))+'px'
+    menu.style.top=Math.max(6,Math.min(y-bounds.top,bounds.height-menu.offsetHeight-6))+'px'
   })
-  const cancel=button(actions,'退出标记','close',requestClose)
+  const cancel=button(actions,'退出标记','close',close)
   function item(label,icon,action,shortcut=''){
     const el=button(menu,label,icon,()=>{menu.hidden=true;action()})
     el.setAttribute('role','menuitem')
@@ -125,15 +111,15 @@ function openMark({ctx,id,name,container,pane,signal,modal},initial){
   menu.append(make('hr'))
   const undo=item('撤销','undo',()=>drawingState.undo.click(),mod+'Z')
   const redo=item('重做','redo',()=>drawingState.redo.click(),mod+'⇧Z')
+  menu.append(choice)
   menu.append(make('hr'))
   item('取消','close',close)
   dialog.oncontextmenu=e=>{
     e.preventDefault()
     e.stopPropagation()
-    showMenu(e.clientX,e.clientY)
   }
   dialog.addEventListener('pointerdown',e=>{
-    if(!menu.hidden&&!menu.contains(e.target)){
+    if(!menu.hidden&&!menu.contains(e.target)&&!more.contains(e.target)){
       menu.hidden=true
       e.preventDefault()
       e.stopPropagation()
@@ -143,28 +129,47 @@ function openMark({ctx,id,name,container,pane,signal,modal},initial){
   dialog.onmousedown=e=>e.preventDefault()
   function lock(value){
     busy=value
+    drawingState?.lock(value)
     more.disabled=copy.disabled=download.disabled=add.disabled=value
     cancel.disabled=value&&!!drawingState
     main.inert=bar.inert=choice.inert=value
   }
-  async function output(action){
-    if(!drawingState||busy||drawingState.drawing()||!confirm.hidden)return
+  async function output(action,marks){
+    if(!drawingState||busy||drawingState.drawing())return
     menu.hidden=true
     lock(true)
+    let count=0
     try{
-      const blob=await exportPNG(shot.canvas,layer,drawingState.crop())
-      if(life.signal.aborted)return
+      const targets=drawingState.prepare(action==='add',marks)
+      if(!targets.length){status('截图已加入对话');return}
       if(action==='add'){
-        addMarkedImage(ctx,id,new File([blob],shot.name,{type:'image/png'}))
-        close()
-        const notice=make('div','mark-notice','已加入对话')
+        let editor,remaining
+        // Encode one region at a time. Only mark it as accepted after DSH
+        // has appended the attachment to this conversation's draft.
+        for(const {mark,region,number} of targets){
+          const blob=await exportPNG(shot.canvas,layer,region)
+          if(life.signal.aborted)return
+          const filename=number?shot.name.replace(/\.png$/i,'-'+number+'.png'):shot.name
+          editor=addMarkedImage(ctx,id,new File([blob],filename,{type:'image/png'}))
+          count++
+          remaining=drawingState.accepted(mark)
+        }
         const parent=modal||document.body
+        try{drawingState.fly(parent,editor)}catch{}
+        if(remaining){
+          status('已加入 '+count+' 张，还可添加 '+remaining+' 张')
+          return
+        }
+        const notice=make('div','mark-notice',count>1?'已加入 '+count+' 张截图':'已加入对话')
         notice.style.cssText='position:fixed;z-index:2147483647;bottom:24px;left:50%;transform:translateX(-50%);padding:7px 14px;border-radius:12px;background:#25262aeb;color:white;font:13px system-ui;pointer-events:none'
         notice.setAttribute('role','status')
+        close()
         parent.append(notice)
         setTimeout(()=>notice.remove(),1400)
         return
       }
+      const blob=await exportPNG(shot.canvas,layer,targets[0].region)
+      if(life.signal.aborted)return
       if(action==='copy'){
         await navigator.clipboard.write([new ClipboardItem({'image/png':blob})])
         status('已复制图片')
@@ -176,9 +181,8 @@ function openMark({ctx,id,name,container,pane,signal,modal},initial){
         setTimeout(()=>URL.revokeObjectURL(link.href),30000)
         status('已导出 PNG')
       }
-      saved=drawingState.last()
     }catch(error){
-      if(!life.signal.aborted)status(action==='copy'?'复制失败，请下载图片':error.message)
+      if(!life.signal.aborted)status(action==='copy'?'复制失败，请下载图片':(count?'已加入 '+count+' 张。':'')+error.message)
     }finally{if(!life.signal.aborted)lock(false)}
   }
 
@@ -193,7 +197,7 @@ function openMark({ctx,id,name,container,pane,signal,modal},initial){
     const key=e.key.toLowerCase()
     if(key==='escape'){
       if(!e.repeat)requestClose()
-    }else if(!busy&&confirm.hidden&&drawingState){
+    }else if(!busy&&drawingState){
       const cmd=e.metaKey||e.ctrlKey
       if(cmd&&key==='s')download.click()
       else if(cmd&&key==='c')copy.click()
@@ -228,27 +232,13 @@ function openMark({ctx,id,name,container,pane,signal,modal},initial){
 
   // The first gesture may finish before a document snapshot is ready.
   // Retain its pointer samples, including the press and release.
-  let last=-Infinity,direction=0,pointer
+  let pointer
   const pending=[]
-  function cycle(e){
-    const sign=Math.sign(e.deltaY),now=performance.now()
-    if(!sign||!confirm.hidden||pointer!==undefined||drawingState?.drawing()||busy&&drawingState)return
-    if(!e.deltaMode&&Math.abs(e.deltaY)<50&&direction===sign&&now-last<110)return
-    direction=sign;last=now
-    sample({type:'wheel',sign})
-  }
-  dialog.addEventListener('wheel',e=>{
-    e.stopPropagation()
-    if(!e.altKey||e.metaKey||e.ctrlKey)return
-    e.preventDefault()
-    menu.hidden=true
-    cycle(e)
-  },{passive:false})
-  function sample(e){
-    if(!drawingState){pending.push(e);return}
-    if(e.type==='wheel')drawingState.cycle(e.sign)
-    else if(e.type==='pointerdown')drawingState.down(e)
-    else layer['on'+e.type](e)
+  // Keep scrolling within the overlay, including while the snapshot is loading.
+  dialog.addEventListener('wheel',e=>e.stopPropagation(),{passive:true})
+  function sample(e,now=performance.now()){
+    if(!drawingState){pending.push({e,now});return}
+    drawingState.sample(e,now)
   }
   function press(e){
     pointer=e.pointerId
@@ -262,8 +252,7 @@ function openMark({ctx,id,name,container,pane,signal,modal},initial){
     sample(e)
   }
   for(const type of ['pointermove','pointerup','pointercancel'])window.addEventListener(type,forward,listen)
-  // A wheel gesture can be followed immediately by a stroke while the page
-  // bitmap is still in transit. The dialog owns the pointer until release.
+  // After button entry, capture an immediate stroke even before the bitmap arrives.
   dialog.addEventListener('pointerdown',e=>{
     if(drawingState||!busy||pointer!==undefined||e.target!==dialog||e.button!==0)return
     const r=source.getBoundingClientRect()
@@ -275,12 +264,10 @@ function openMark({ctx,id,name,container,pane,signal,modal},initial){
     if(e.type==='escape')requestClose()
     else if(e.type==='pan')drawingState?.pan(e.held)
     else if(e.type==='undo'||e.type==='redo'){
-      if(!busy&&confirm.hidden)drawingState?.[e.type].click()
+      if(!busy)drawingState?.[e.type].click()
     }
-    else if(e.type==='wheel')cycle(e)
     else if(e.type!=='pointerdown')forward(e)
   },life.signal)
-  if(initial?.type==='wheel')cycle(initial)
   if(initial?.type==='pointerdown')press(initial)
   lock(true)
   const capture=captureMark(source,name,life.signal,initial)
@@ -293,15 +280,18 @@ function openMark({ctx,id,name,container,pane,signal,modal},initial){
     const figure=make('figure')
     figure.append(shot.canvas,layer)
     main.replaceChildren(figure)
-    drawingState=drawing(shot,layer,main,bar,choice,life.signal,(a,b)=>{undo.disabled=a;redo.disabled=b})
+    drawingState=drawing({shot,layer,main,bar,choice,signal:life.signal,initial,
+      historyChanged(a,b){undo.disabled=a;redo.disabled=b},add:marks=>output('add',marks),say:status})
     lock(false)
-    pending.splice(0).forEach(sample)
+    pending.splice(0).forEach(({e,now})=>sample(e,now))
+    dialog.classList.add('ready')
     if(shot.partial)status('部分画布或媒体可能未显示，请核对后再导出')
   }).catch(error=>{
     if(!source.isConnected)return close()
     if(!life.signal.aborted){
       busy=false
       pending.length=0
+      dialog.classList.add('ready')
       main.className='failed'
       main.textContent=error.name==='Error'?error.message:'无法获取当前画面，请退出后重试'
     }

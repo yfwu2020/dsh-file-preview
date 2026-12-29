@@ -5,7 +5,6 @@ export const icons={
   more:'M5 12h.1M12 12h.1M19 12h.1',
   add:'M12 4v16M4 12h16',
   pen:'M4 16 16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4',
-  arrow:'M4 20 20 4M7 4h13v13',
   rect:'M3 5h18v14H3z',
   undo:'M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2',
   redo:'M15 5l6 6-6 6m6-6H10a6 6 0 0 0-6 6v2',
