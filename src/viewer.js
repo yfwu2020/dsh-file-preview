@@ -10,7 +10,7 @@ import html from './viewer.html'
 import {make,details,createReader,thumb} from './content.js'
 import {createStage} from './stage.js'
 import {zoomWheelLabel} from './image-fit.js'
-export function openViewer({ctx,id,files,initial,origin,onSide,onNative,onClose}){
+export function openViewer({ctx,id,files,initial,origin,draft,onSide,onNative,onClose}){
  const host=make('div')
  const root=host.attachShadow({mode:'open'})
  const style=make('style','',css+reading)
@@ -21,12 +21,13 @@ export function openViewer({ctx,id,files,initial,origin,onSide,onNative,onClose}
  const rail=$('rail'),viewer=$('viewer'),stage=$('stage')
  const abort=new AbortController(),signal=abort.signal
  bindTheme(root,signal)
- const navigate=navigation(signal,statusFor(viewer,signal))
+ const status=statusFor(viewer,signal)
+ const navigate=navigation(signal,status)
  async function handoff(file,open){
    if(await navigate(request=>open(file,request)))dispose()
  }
  const listen=(type,fn)=>window.addEventListener(type,fn,{signal})
- const read=createReader(ctx,id,signal)
+ const read=draft?async f=>({url:f.draftUrl}):createReader(ctx,id,signal)
  const observer=new IntersectionObserver(items=>{
   for(const entry of items)if(entry.isIntersecting){
    observer.unobserve(entry.target)
@@ -84,9 +85,32 @@ function highlight(i){
  $('position').append(label)
  const motion=originMotion(modal,origin,files[initial].id,reduceMotion,dispose)
  const tip=$('exitTip'),defaultTip=tip.textContent
+ function saveDraft(index,file,region){
+   if(signal.aborted||index!==active)throw Error('预览已切换')
+   const hero=stage.querySelector('.current img.hero')
+   const updated=draft(index,file)
+   if(hero&&!region)Object.assign(files[index],updated)
+   else files[index]=updated
+   const mini=thumb(updated,read),cell=cells[index]
+   observer.unobserve(cell.firstChild)
+   cell.replaceChildren(mini)
+   bodies[index].style=mini.style
+   mini.load()
+   cell.setAttribute('aria-label',updated.name)
+   $('name').textContent=$('download').download=updated.name
+   if(hero&&!region){
+     hero.alt=updated.name
+     hero.src=updated.draftUrl
+   }else{
+     mark.setAttribute('aria-disabled','true')
+     present(updated)
+   }
+   status('已保存到草稿')
+ }
  const mark=markButton(root.querySelector('.tools'),()=>{
    motion.settle()
-   return {ctx,id,name:files[active].name,container:stage.querySelector('.current'),signal,modal}
+   return {ctx,id,save:draft&&saveDraft.bind(null,active),name:files[active].name,
+     container:stage.querySelector('.current'),signal,modal}
  },stage,signal)
  $('openSide').after(mark)
  const present=createStage(stage,read,f=>handoff(f,onNative),signal,{fullscreen:true,onShow(file,panel){
@@ -283,7 +307,11 @@ viewer.addEventListener('wheel',e=>{
    stopMotion();hideInfo();observer.disconnect();abort.abort()
    modal.close();host.remove();onClose()
  }
- $('openSide').onclick=()=>handoff(files[active],onSide)
+ if(draft){
+   $('openSide').remove()
+   rail.setAttribute('aria-label','当前草稿的图片')
+   viewer.setAttribute('aria-label','待发送图片预览')
+ }else $('openSide').onclick=()=>handoff(files[active],onSide)
  // Only the currently focused, visible sandbox can dismiss this viewer.
  listen('message',e=>{
    if(marking()||e.origin!=='null'||e.data!=='dsh-file-preview:close')return
@@ -303,7 +331,7 @@ viewer.addEventListener('wheel',e=>{
    finally{link.classList.remove('busy')}
  }
  viewer.onclick=e=>{if(e.target===viewer)closeView()}
- modal.oncancel=e=>{e.preventDefault();closeView()}
+ modal.oncancel=e=>{e.preventDefault();if(!marking())closeView()}
  window.addEventListener('keydown',e=>{
    if(marking()||e.isComposing||e.metaKey||e.altKey||e.ctrlKey)return
    const key=e.key
@@ -313,7 +341,7 @@ viewer.addEventListener('wheel',e=>{
    e.preventDefault()
    if(key===' '||key==='Escape'){if(!e.repeat)closeView();return}
    if(key==='Tab'){
-     const controls=[...(older.hidden?[]:[older]),$('openSide'),mark,$('download'),$('close'),cells[active],
+     const controls=[...(older.hidden?[]:[older]),...(draft?[]:[$('openSide')]),mark,$('download'),$('close'),cells[active],
        ...stage.querySelectorAll('.current .markdown [role=link]')]
      const i=controls.indexOf(root.activeElement)
      const next=controls[i<0?0:(i+(e.shiftKey?controls.length-1:1))%controls.length]
@@ -333,7 +361,7 @@ viewer.addEventListener('wheel',e=>{
  bodies=cells.map(cell=>({style:cell.firstChild.style,state:[0,0,0],velocity:[0,0,0]}))
  }
  const older=$('older')
- const more=()=>ctx.get('sessions').binding(id)?.eventSource.getSnapshot().hasMore
+ const more=()=>!draft&&ctx.get('sessions').binding(id)?.eventSource.getSnapshot().hasMore
  older.hidden=!more()
  older.onclick=async()=>{
    older.disabled=true

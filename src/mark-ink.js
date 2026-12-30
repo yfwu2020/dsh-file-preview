@@ -3,7 +3,7 @@ export const mix = (a, b, t) => a + (b - a) * t
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 export const between = (a, b, t) => ({x: mix(a.x, b.x, t), y: mix(a.y, b.y, t)})
 
-function arrow(pts) {
+export function arrow(pts) {
   const start = pts[0],
     end = pts.at(-1),
     ang = Math.atan2(end.y - start.y, end.x - start.x)
@@ -52,7 +52,8 @@ function smoothCurve(pts, scale, length) {
 }
 
 // Keep the samples intact so the user can leave the snap by continuing to draw.
-export function infer(pts, scale) {
+export function infer(pts, scale, smooth = true) {
+  const curve = () => (smooth ? smoothCurve(pts, scale, length) : undefined)
   const start = pts[0],
     end = pts.at(-1)
   let l = start.x,
@@ -80,7 +81,7 @@ export function infer(pts, scale) {
     )
     if (straight) return arrow(pts)
   }
-  if (Math.min(rx, ry) * scale < 13 || chord > Math.max(rx, ry) * 0.98) return smoothCurve(pts, scale, length)
+  if (Math.min(rx, ry) * scale < 13 || chord > Math.max(rx, ry) * 0.98) return curve()
   const angles = pts.map((q) => Math.atan2((q.y - cy) / ry, (q.x - cx) / rx))
   let path = 0,
     dev = 0
@@ -89,7 +90,7 @@ export function infer(pts, scale) {
     path += Math.atan2(Math.sin(diff), Math.cos(diff))
     dev += Math.abs(Math.hypot((pts[i].x - cx) / rx, (pts[i].y - cy) / ry) - 1)
   }
-  if (Math.abs(path) < 4.95 || Math.abs(path) > 7.9) return smoothCurve(pts, scale, length)
+  if (Math.abs(path) < 4.95 || Math.abs(path) > 7.9) return curve()
   const zones = new Set()
   let edges = 0
   for (const q of pts) {
@@ -111,7 +112,7 @@ export function infer(pts, scale) {
   }
   // A fast rectangle may only have samples at the corners. Radial
   // deviation from an ellipse is meaningful only after ruling out boxes.
-  if (dev / pts.length > 0.24) return smoothCurve(pts, scale, length)
+  if (dev / pts.length > 0.24) return curve()
   const delta = Math.sign(path) * Math.PI * 2 - path
   return {
     type: 'oval',
@@ -121,8 +122,43 @@ export function infer(pts, scale) {
     })
   }
 }
-export function stroke(ctx, m, value = m.amount || 0, crop = +!!m.crop) {
-  if (m.box) return frameDraw(ctx, m, crop)
+// Hysteresis keeps the seam quiet when the pointer hovers on its boundary.
+// Area and travel reject taps and lines doubled back on themselves.
+export function trackClosure(m, q, scale) {
+  const a = m.pts[0],
+    b = m.pts.at(-1)
+  m.travel = (m.travel || 0) + dist(b, q) * scale
+  m.area = (m.area || 0) + ((b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x)) * scale * scale
+  const d = dist(a, q) * scale
+  m.approach = m.travel > 48 && Math.abs(m.area) > 230 && d < 30
+  m.closed = m.approach && d < (m.closed ? 19 : 12)
+}
+export function fillable(m) {
+  return !m.crop && !!(m.box || m.closed || (m.amount && m.form.type === 'oval'))
+}
+function washPath(ctx, m, amount) {
+  if (!(amount > 0)) return
+  ctx.save()
+  ctx.globalAlpha *= 0.2 * clamp(amount)
+  ctx.fillStyle = m.color
+  // Start at the seam and let the tint spread across the closed path.
+  // Thumbnails and output always use the settled, uniform colour.
+  if (!m.box && amount < 1) {
+    const a = m.pts[0]
+    let r = 0
+    for (const p of m.pts) r = Math.max(r, dist(a, p))
+    if (r) {
+      const tint = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, r * 1.5)
+      tint.addColorStop(amount * 0.67, m.color)
+      tint.addColorStop(Math.min(1, amount * 0.67 + 0.33), m.color + '00')
+      ctx.fillStyle = tint
+    }
+  }
+  ctx.fill()
+  ctx.restore()
+}
+export function stroke(ctx, m, value = m.amount || 0, crop = +!!m.crop, seal = +!!m.closed, wash = +!!m.fill) {
+  if (m.box) return frameDraw(ctx, m, crop, wash)
   const pts = m.pts,
     form = m.form
   ctx.lineCap = ctx.lineJoin = 'round'
@@ -132,17 +168,19 @@ export function stroke(ctx, m, value = m.amount || 0, crop = +!!m.crop) {
     const k = clamp((value - 0.38) / 0.61)
     const b = form.box
     ctx.save()
-    ctx.globalAlpha = k
+    ctx.globalAlpha *= k
     ctx.beginPath()
     ctx.roundRect(b.x, b.y, b.w, b.h, Math.min(m.width * 0.9, b.w / 2, b.h / 2))
+    washPath(ctx, m, wash)
     ctx.stroke()
     ctx.restore()
     if (k === 1) return
     ctx.save()
-    ctx.globalAlpha = 1 - k
+    ctx.globalAlpha *= 1 - k
   }
-  const pt = (i) => (value && form ? between(pts[i], form.pts[i], value) : pts[i])
-  const a = pt(0)
+  const sample = (i) => (value && form ? between(pts[i], form.pts[i], value) : pts[i])
+  const a = sample(0)
+  const pt = (i) => (i === pts.length - 1 && seal ? between(sample(i), a, seal) : sample(i))
   ctx.beginPath()
   ctx.moveTo(a.x, a.y)
   if (pts.length === 1) ctx.lineTo(a.x + 0.001, a.y)
@@ -151,6 +189,9 @@ export function stroke(ctx, m, value = m.amount || 0, crop = +!!m.crop) {
       c = pt(Math.min(pts.length - 1, i + 1))
     ctx.quadraticCurveTo(b.x, b.y, (c.x + b.x) / 2, (c.y + b.y) / 2)
   }
+  const join = Math.max(seal, form?.type === 'oval' ? value : 0)
+  if (join >= 0.999) ctx.closePath()
+  if (join > 0) washPath(ctx, m, wash * clamp((join - 0.28) / 0.72))
   if (form?.type === 'arrow' && value > 0) {
     const l = Math.min(form.chord * 0.38, m.width * 4.6) * value,
       b = pts.at(-1)
@@ -162,29 +203,25 @@ export function stroke(ctx, m, value = m.amount || 0, crop = +!!m.crop) {
   ctx.stroke()
   if (form?.type === 'rect' && value > 0.01) ctx.restore()
 }
-function frameDraw(ctx, m, amount) {
+function frameDraw(ctx, m, amount, wash) {
   if (amount >= 1) return
   const {x, y, w, h} = m.box
   if (!w || !h) return
   ctx.save()
-  ctx.globalAlpha = 1 - clamp(amount)
+  ctx.globalAlpha *= 1 - clamp(amount)
   ctx.lineJoin = 'round'
   ctx.lineWidth = m.width
   ctx.strokeStyle = m.color
   ctx.beginPath()
   ctx.roundRect(x, y, w, h, Math.min(m.width * 0.9, w / 2, h / 2))
-  if (m.fill) {
-    ctx.globalAlpha *= 0.2
-    ctx.fillStyle = m.color
-    ctx.fill()
-    ctx.globalAlpha = 1 - clamp(amount)
-  }
+  washPath(ctx, m, wash)
   ctx.stroke()
   ctx.restore()
 }
 // Hit-test the visible path, including the head of a snapped arrow. The
 // extra diagonal point in a box is a placement hint, not part of its outline.
 export function nearestInk(marks, point, scale, includeCrop = true) {
+  let interior
   for (let n = marks.length - 1; n >= 0; n--) {
     const m = marks[n]
     if (!includeCrop && m.crop) continue
@@ -211,8 +248,20 @@ export function nearestInk(marks, point, scale, includeCrop = true) {
       for (const a of [m.form.ang - 0.54, m.form.ang + 0.54])
         segment(tip, {x: tip.x - Math.cos(a) * length, y: tip.y - Math.sin(a) * length})
     }
+    if (m.closed && !m.box) segment(pts.at(-1), pts[0])
+    if (!anchor && !interior && m.fill && fillable(m)) {
+      let winding = 0
+      for (let i = 0, j = count - 1; i < count; j = i++) {
+        const a = pts[j],
+          b = pts[i]
+        if (a.y > point.y !== b.y > point.y && point.x < a.x + ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y))
+          winding += b.y > a.y ? 1 : -1
+      }
+      if (winding) interior = {m, anchor: point, interior: true}
+    }
     if (anchor) return {m, anchor}
   }
+  return interior
 }
 
 // Prefer a quiet patch of image, even when there are small labels next to the ink.

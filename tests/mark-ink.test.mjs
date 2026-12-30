@@ -54,3 +54,14 @@ test('pausing smooths a noisy open curve while retaining endpoints, bends and ra
   const bend=Array.from({length:31},(_,i)=>({x:4*i,y:10*Math.sin(i*Math.PI/30)}))
   assert.equal(infer(bend,1).type,'curve')
 })
+
+test('turning off smoothing preserves unrecognized strokes while keeping shape recognition',()=>{
+  const pts=[{x:5,y:2},{x:18,y:23},{x:43,y:39},{x:58,y:16},{x:83,y:20}]
+  const original=structuredClone(pts)
+  assert.equal(infer(pts,1).type,'curve')
+  assert.equal(infer(pts,1,false),undefined)
+  assert.deepEqual(pts,original)
+  assert.equal(infer([{x:0,y:0},{x:180,y:0}],1,false).type,'arrow')
+  const box=[{x:0,y:0},{x:200,y:0},{x:200,y:120},{x:0,y:120},{x:0,y:0}]
+  assert.equal(infer(box,1,false).type,'rect')
+})

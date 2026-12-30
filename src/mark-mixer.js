@@ -1,3 +1,4 @@
+import {unfold, neck} from './mark-popup.js'
 import {clamp} from './mark-ink.js'
 import {S, snap} from './mark-motion.js'
 
@@ -12,6 +13,7 @@ export function mixer(dialog, fx, brush, {nearStroke, inside, renderInk, control
   )
   let tuning, paintMix, mixDrag
   const mixBox = $('mix'),
+    connect = neck(mixBox),
     track = $('track'),
     beads = $('beads'),
     opening = S(0),
@@ -38,10 +40,12 @@ export function mixer(dialog, fx, brush, {nearStroke, inside, renderInk, control
 
     const baseWidth = clamp(Math.round(target ? target.width * scale : width), 1, 16)
     const idx = inkColors.indexOf(target?.color ?? color)
-    const x = clamp(p.x - 119, 9, innerWidth - 247),
-      y = p.y > 150 ? p.y - 126 : p.y + 35
+    const side = !held && dialog.classList.contains('side') && innerWidth >= 308
+    const x = clamp(side ? p.x + 37 : p.x - 119, 9, innerWidth - 247),
+      y = side ? p.y - 45 : p.y > 150 ? p.y - 126 : p.y + 35
     const a = {
       x,
+      side,
       y: clamp(y, 8, innerHeight - 100),
       p,
       target,
@@ -156,9 +160,10 @@ export function mixer(dialog, fx, brush, {nearStroke, inside, renderInk, control
   function paintSettings() {
     const a = paintMix
     if (!a) return
-    const rise = spring(opening, tuning ? 1 : 0, tuning ? 25 : 32, tuning ? 0.79 : 0.9)
+    const rise = spring(opening, tuning ? 1 : 0, tuning ? 24 : 32, tuning ? 0.71 : 0.88)
     mixBox.hidden = rise < 0.012
     if (mixBox.hidden && !tuning) {
+      connect(a.p, 0, 0)
       paintMix = null
       return
     }
@@ -168,19 +173,8 @@ export function mixer(dialog, fx, brush, {nearStroke, inside, renderInk, control
       bump = spring(pulse, 0, 28, 0.74)
     const bend = spring(elastic, a.held ? (a.bend || 0) * 7 : 0, 30, 0.81)
     const extra = 2 * Math.tanh((a.over || 0) * 0.3)
-    const pivot = a.p.y > a.y ? 1 : -1
     mixBox.style.pointerEvents = tuning && !a.held ? 'auto' : 'none'
-    mixBox.style.opacity = clamp(1.55 * k)
-    mixBox.style.transform =
-      'translate3d(' +
-      (a.x + bend * 0.4) +
-      'px,' +
-      (a.y + pivot * (1 - rise) * 30 + extra) +
-      'px,0) scale(' +
-      (1 - 0.32 * (1 - rise)) +
-      ',' +
-      (1 - 0.42 * (1 - rise)) +
-      ')'
+    unfold(mixBox, a.p, a.x + bend * 0.4, a.y + extra, a.side, rise, connect)
     mixBox.style.setProperty('--tone', inkColors[a.idx])
     inks.forEach(({el, s, lift}, i) => {
       const gap = i - j,

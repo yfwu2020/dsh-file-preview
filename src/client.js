@@ -1,3 +1,4 @@
+import {draftImages} from './draft-images.js'
 import {marking} from './mark.js'
 import {createNativeToolbar} from './native-toolbar.js'
 import {watchNativeImage} from './image-fit.js'
@@ -82,10 +83,10 @@ export function apply(ctx){
     })
     return records.get(tab.signal)
   }
-  function preview(id,files,initial,origin){
+  function preview(id,files,initial,origin,draft){
     close?.()
     const open=(f,signal)=>openFile(ctx,id,f,undefined,signal)
-    close=openViewer({ctx,id,files,initial,origin,onClose:()=>{close=null},onNative:open,onSide:open})
+    close=openViewer({ctx,id,files,initial,origin,draft,onClose:()=>{close=null},onNative:open,onSide:open})
   }
   // The toolbar slot may be absent when stat fails, or remain mounted
   // when stat succeeds but a byte read fails. Share one switcher per frame.
@@ -204,6 +205,18 @@ export function apply(ctx){
     },component)),name)
   }
   ctx.effect(()=>{
+    const click=e=>{
+      if(close||marking()||e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.button!==0)return
+      const node=e.target
+      if(!node.closest?.('[data-composer-card]'))return
+      let group
+      try{group=draftImages(ctx,node)}catch{return}
+      if(!group)return
+      const {id,files,initial,image,replace}=group
+      preview(id,files,initial,sourceFor(image,files[initial]),replace)
+      e.preventDefault()
+      e.stopImmediatePropagation()
+    }
     const track=e=>{hovered={target:e.target,x:e.clientX,y:e.clientY}}
     const leave=()=>{hovered=null}
     const key=e=>{
@@ -225,6 +238,7 @@ export function apply(ctx){
       e.stopImmediatePropagation()
       if(!e.repeat)preview(id,files,i,sourceFor(node,files[i]))
     }
+    document.addEventListener('click',click,true)
     document.addEventListener('pointerover',track,true)
     document.addEventListener('pointermove',track,true)
     document.addEventListener('pointerleave',leave)
@@ -232,6 +246,7 @@ export function apply(ctx){
     window.addEventListener('keydown',key,true)
     return ()=>{
       close?.()
+      document.removeEventListener('click',click,true)
       document.removeEventListener('pointerover',track,true)
       document.removeEventListener('pointermove',track,true)
       document.removeEventListener('pointerleave',leave)

@@ -1,5 +1,6 @@
 import {make} from './content.js'
 export const icons={
+  smooth:'M3 17C7 17 6 7 10 7S13 17 16 17S19 7 21 7',
   crop:'M6 3v13a2 2 0 0 0 2 2h13M3 6h13a2 2 0 0 1 2 2v13',
   fill:'m4 13 9-9 7 7-9 9H9zM6 3l7 7M4 13h14M20 16q-4 5 0 5t0-5',
   more:'M5 12h.1M12 12h.1M19 12h.1',
@@ -12,7 +13,7 @@ export const icons={
   close:'M5 5l14 14M19 5 5 19',
   download:'M12 3v12m-6-6 6 6 6-6M4 20h16',
   copy:'M9 9h12v12H9zM15 6V3H3v12h3',
-  minus:'M5 12h14',plus:'M5 12h14M12 5v14'
+  check:'M4 12l5 5L20 6'
 }
 export function button(parent,label,icon,click){
   const el=make('button')

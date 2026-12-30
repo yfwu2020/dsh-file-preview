@@ -10,9 +10,9 @@ canvas{display:block;width:100%;height:100%}
 canvas:first-child{opacity:0}
 main.frozen{background:var(--surface)}
 main.frozen canvas:first-child{opacity:1}
-canvas+canvas{position:absolute;inset:0;touch-action:none;cursor:var(--cursor,crosshair)}
+canvas+canvas{position:absolute;inset:0;touch-action:none;cursor:var(--cursor,none)}
 main.pan canvas+canvas{cursor:grabbing!important}
-footer,.bar,.choice,.actions{display:flex;align-items:center;gap:3px}
+footer,.bar,.actions{display:flex;align-items:center;gap:3px}
 .menu,.failed{
   background:var(--glass);backdrop-filter:blur(18px) saturate(1.25);border-radius:15px;
   box-shadow:0 0 0 .75px var(--rule),0 3px 8px #0001,0 9px 30px #0002
@@ -33,10 +33,10 @@ button:focus-visible,input:focus-visible{outline:2px solid #548df5;outline-offse
 svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 button[title=更多操作] svg{stroke-width:3}
 .bar>i,.actions:before{content:'';width:1px;height:18px;background:var(--rule);margin:0 3px;flex:none}
-.side :is(.bar>i,.actions:before){width:18px;height:1px;margin:3px 0}
-.choice button:nth-child(2){width:44px}
-.choice{justify-content:space-around;border-top:1px solid var(--rule);margin-top:4px;padding-top:4px}
-.menu{position:absolute;padding:5px;min-width:190px;max-height:calc(100% - 12px);overflow:auto;z-index:15}
+.side .bar>i,.side .actions:before{width:18px;height:1px;margin:3px 0}
+.neck{position:absolute;top:0;left:0;transform-origin:0 50%;pointer-events:none;opacity:0;width:34px;height:24px;fill:var(--glass);stroke:none;z-index:2}
+.neck:has(+#mix){fill:#fffffff2}
+.menu{position:absolute;left:0;top:0;padding:5px;min-width:190px;max-height:calc(100% - 12px);overflow:auto;z-index:15}
 .menu>button{width:100%;grid-template-columns:18px auto 1fr;gap:9px;padding:0 9px;border-radius:8px}
 .menu button:hover:enabled{background:var(--active);color:var(--accent)}
 .menu svg{width:16px;height:16px}
@@ -48,7 +48,7 @@ hr{border:0;height:1px;background:var(--rule);margin:4px}
 .selection{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .swatch{width:56px;display:flex;align-items:center;justify-content:center;gap:6px}
 .swatch b{display:block;background:var(--paint);width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1px #1b21351a,0 0 0 2px white,0 0 0 3px #212e411c}
-.swatch small,.choice button:nth-child(2){font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.swatch small{font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .side .swatch{width:32px;height:43px;flex-direction:column;gap:3px}
 footer{
   --fog:light-dark(#fffffff2,#292a2ded);--light:light-dark(#fff,#ffffff33);
@@ -60,10 +60,11 @@ footer{
   box-shadow:0 0 0 .7px light-dark(#15223324,#ffffff26),inset 0 1px 0 var(--light),
     0 2px 6px #10192b14,0 9px 28px light-dark(#10192b21,#0004);
 }
+dialog:not(.ready),dialog.first-stroke{cursor:none}
 dialog:not(.ready) footer,.first-stroke footer{pointer-events:none}
 main.failed+footer{opacity:1}
 main.failed+footer .actions:before,main.failed+footer :is(.bar,button[title="更多操作"]){display:none}
-footer button{position:relative;width:34px;height:34px;border-radius:50%;transition:color .16s,opacity .16s}
+footer button{position:relative;width:34px;height:34px;border-radius:50%;transition:color .16s,opacity .16s,background-color .18s}
 footer .swatch{width:62px;border-radius:20px}
 .side footer .swatch{width:34px;height:49px;border-radius:20px}
 footer .fill{overflow:hidden}
@@ -71,15 +72,10 @@ footer button>svg,footer .swatch b{transform:var(--glyph);transform-origin:cente
 footer button:hover:enabled,footer button[aria-pressed=true],footer button[aria-pressed=true]:hover{
   background:none;color:inherit}
 footer button:before{content:'';position:absolute;inset:1px;border-radius:inherit;background:currentColor;opacity:calc(.075 * var(--warm,0));pointer-events:none}
-footer button[aria-pressed=true]:not(.fill),footer button[aria-pressed=true]:not(.fill):hover{color:var(--surface)}
-footer .fill[aria-pressed=true],footer .fill[aria-pressed=true]:hover{color:var(--accent);background:var(--active)}
-.tool-focus{position:absolute;left:0;top:6px;width:34px;height:34px;pointer-events:none;border-radius:100%;
-  background:var(--ink);box-shadow:inset 0 1px 1px #ffffff40,0 1px 3px #141c2a2b,0 3px 8px #141c2a17}
-.side .tool-focus{top:0;left:6px}
-.menu{animation:float-in .26s cubic-bezier(.18,.94,.26,1.12);transform-origin:0 0}
+footer button[aria-pressed=true],footer button[aria-pressed=true]:hover{color:var(--accent);background:var(--active)}
 @keyframes float-in{from{opacity:0;scale:.88;translate:0 5px}}
 @media(prefers-reduced-motion:reduce){dialog footer,.menu{transition:none!important;animation:none}}
-@container (max-height:400px){.side :is(footer,.actions){gap:0}.side footer button,.side .tool-focus{height:30px}}
+@container (max-height:400px){.side :is(footer,.actions){gap:0}.side footer button{height:30px}}
 #mode,#mix{position:absolute;top:0;left:0;display:flex;align-items:center;z-index:11;will-change:transform;touch-action:none;background:#fffffff2;box-shadow:0 1px 2px #1724321a,0 3px 9px #1823300d,0 9px 26px #18233020,0 0 0 .7px #24354c25,inset 0 1px 0 #fff;backdrop-filter:blur(18px) saturate(1.16);-webkit-backdrop-filter:blur(18px) saturate(1.16);color:#242932}
 #mode{width:146px;height:36px;border-radius:24px;padding:4px;cursor:ew-resize}
 #mode i{position:absolute;left:4px;top:4px;border-radius:24px;width:69px;height:28px;box-shadow:inset 0 1px 1px #ffffff4d,0 1px 2px #121a2638;background:#2c3138;transform-origin:center}
@@ -104,3 +100,23 @@ footer .fill[aria-pressed=true],footer .fill[aria-pressed=true]:hover{color:var(
 footer .batch,footer .batch:hover:enabled{width:auto;padding:0 12px;height:32px;border-radius:20px;background:var(--ink);color:var(--surface);font-size:12px;white-space:nowrap;animation:float-in .26s cubic-bezier(.18,.94,.26,1.12)}
 .side footer .batch{writing-mode:vertical-rl;width:32px;height:auto;padding:12px 0}
 @media(prefers-reduced-motion:reduce){footer .batch{animation:none}}
+.trash{position:absolute;left:0;top:0;z-index:10;width:28px;height:28px;border-radius:50%;background:#fffffff2;color:#343943;box-shadow:0 0 0 .7px #20263221,0 2px 6px #1926371a,0 5px 14px #19263712}
+.trash svg{width:15px;height:15px}
+.trash:hover:enabled{background:#fff1ee;color:#d03829}
+@media(prefers-reduced-motion:no-preference){
+  .trash{transition:background .16s,color .16s}
+  .trash svg{transition:transform .25s cubic-bezier(.2,1.6,.38,1)}
+  .trash:hover svg{transform:rotate(-8deg) scale(1.12)}
+  .trash:active svg{transform:scale(.88)}
+}
+
+footer .save,footer .save:hover:enabled{background:var(--accent);color:var(--surface)}
+dialog.confirm{margin:auto;width:min(92%,390px);height:fit-content;max-height:90%;padding:21px;border-radius:22px;background:var(--raised);box-shadow:0 10px 44px #0002;overflow:auto;container-type:normal;cursor:auto}
+dialog.confirm.with-crop{width:min(92%,490px)}
+.confirm::backdrop{background:#12182526;backdrop-filter:blur(3px)}
+.confirm strong{font-size:16px}
+.confirm p{margin:6px 0 18px;color:var(--dim)}
+.confirm div{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap}
+.confirm button{width:auto;border-radius:18px;padding:0 11px;background:var(--tint)}
+.confirm button:last-child{color:var(--surface);background:var(--accent)}
+@media(prefers-reduced-motion:no-preference){.confirm[open]{animation:float-in .3s cubic-bezier(.19,1,.29,1.14)}}

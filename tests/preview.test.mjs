@@ -37,7 +37,7 @@ function harness(t,entries=rows,modules={},host={}){
   w.HTMLDialogElement.prototype.showModal=function(){this.open=true}
   w.HTMLDialogElement.prototype.close=function(){this.open=false}
   w.HTMLElement.prototype.animate=()=>{}
-  w.IntersectionObserver=w.ResizeObserver=class{observe(){} disconnect(){}}
+  w.IntersectionObserver=w.ResizeObserver=class{observe(){} unobserve(){} disconnect(){}}
   w.TextDecoder=TextDecoder;w.TextEncoder=TextEncoder
   w.URL.createObjectURL=()=>'blob:preview'
   w.URL.revokeObjectURL=()=>{}
@@ -2583,7 +2583,7 @@ test('crossing a PDF without stopping never starts the PDF reader',async t=>{
   assert.equal(paths.includes('/demo/doc.pdf'),false)
 })
 
-function markHarness(t){
+function markHarness(t,configure){
   const added=[],draft={attachmentIds:['old']},scope={}
   const env=harness(t,rows,{},{
     setup(ctx,services,_,w){
@@ -2591,6 +2591,7 @@ function markHarness(t){
         assert.equal(value,scope)
         return {state:{getSnapshot:()=>draft}}
       }}}
+      configure?.(services,w,draft,scope)
       w.DataTransfer=class{items={add:file=>added.push(file)}}
       w.ClipboardEvent=class extends w.Event{}
       w.HTMLCanvasElement.prototype.toBlob=function(fn){fn(new w.Blob(['export'],{type:'image/png'}))}
@@ -2747,6 +2748,61 @@ test('sidebar replacements reuse the swap button and app frame across missing an
   assert.equal(tab.querySelector('[data-session-swap]'),null)
 })
 for(const side of [false,true]){
+  test('edit individual marks, preserve selection on undo, and draw across unselected ink, sidebar='+side,async t=>{
+    const {w,d,mountNative,dialog,click,point,space,root}=markHarness(t)
+    if(side){
+      const tab=mountNative('/demo/b.png')
+      tab.querySelector('article').innerHTML='<div data-image-preview><img></div>'
+      await wait()
+      tab.querySelector('[data-session-mark]').shadowRoot.querySelector('button').click()
+    }else{
+      point(d.querySelector('span'));space()
+      root().querySelectorAll('.thumb')[2].click()
+      await wait()
+      root().querySelector('[title="画笔标记"]').click()
+    }
+    await wait()
+    const ui=dialog(),layer=ui.querySelector('canvas+canvas'),left=side?500:0
+    for(const el of [layer,ui.querySelector('main'),ui.querySelector('dialog')])
+      el.getBoundingClientRect=()=>({left,top:0,width:800,height:450,right:left+800,bottom:450})
+    const send=(type,x,y)=>layer.dispatchEvent(new w.PointerEvent('pointer'+type,{
+      clientX:left+x,clientY:y,button:0,pointerId:1,bubbles:true,cancelable:true
+    }))
+    const drag=(x,y,u=x,v=y)=>{send('down',x,y);send('up',u,v)}
+    const key=key=>w.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))
+    const smooth=ui.querySelector('[title=自动平滑]'),fill=ui.querySelector('.fill'),clear=ui.querySelector('[title=清空标记]')
+    assert.equal(ui.querySelector('.bar button[title=方框],.bar button[title=画笔]'),null)
+    assert.equal(smooth.getAttribute('aria-pressed'),'true')
+    smooth.click()
+    assert.equal(smooth.getAttribute('aria-pressed'),'false')
+    smooth.click()
+    send('down',100,100);send('move',250,100);send('move',250,230);send('move',100,230);send('up',104,102)
+    drag(180,100)
+    assert.equal(fill.disabled,false)
+    click('填充')
+    assert.equal(fill.getAttribute('aria-pressed'),'true')
+    drag(170,160,370,210)
+    drag(450,280,500,350)
+    key('Escape')
+    assert.equal(dialog(),ui)
+    assert.equal(fill.getAttribute('aria-pressed'),'false')
+    drag(370,220)
+    key('Backspace')
+    assert.equal(clear.disabled,true)
+    click('撤销')
+    assert.equal(fill.getAttribute('aria-pressed'),'true')
+    click('删除标记')
+    assert.equal(clear.disabled,true)
+    drag(120,320,330,320)
+    drag(150,320,150,150)
+    drag(300,320)
+    assert.equal(fill.disabled,true)
+    key('Delete')
+    assert.equal(clear.disabled,false)
+    drag(150,190)
+    key('Delete')
+    assert.equal(clear.disabled,true)
+  })
   test('multiple crops follow hover, allow multi-select and skip accepted files on retry, sidebar='+side,async t=>{
     const {w,d,mountNative,dialog,click,point,space,root,target,draft,added}=markHarness(t)
     if(side){
@@ -2769,12 +2825,13 @@ for(const side of [false,true]){
       clientX:left+x,clientY:top+y,button:0,pointerId:1,bubbles:true,shiftKey,cancelable:true
     }))
     const paint=()=>new Promise(resolve=>w.requestAnimationFrame(resolve))
+    let time=1000
+    w.performance.now=()=>time
     const rect=(x,y,r,b)=>{
-      send('down',x,y);send('up',r,b)
+      send('down',x,y);time+=280;send('up',r,b)
       click('切换为截图')
     }
     send('down',100,385);send('up',500,385)
-    click('方框')
     rect(50,45,230,165)
     rect(155,110,395,270)
     rect(480,120,600,290)
@@ -2838,14 +2895,43 @@ for(const side of [false,true]){
     const pointer=(el,type,x,y,button=0,altKey=false)=>el.dispatchEvent(new w.PointerEvent('pointer'+type,{
       clientX:x+left,clientY:y+top,pointerId:1,button,altKey,bubbles:true,composed:true,cancelable:true
     }))
+    pointer(image,'move',100,85)
+    const dot=()=>d.querySelector('[data-mark-tip]')||root()?.querySelector('[data-mark-tip]')
+    const option=down=>w.dispatchEvent(new w.KeyboardEvent(down?'keydown':'keyup',{key:'Alt',altKey:down}))
+    option(true)
+    assert.equal(dot().tagName,'SPAN')
+    assert.equal(dot().childElementCount,0)
+    assert.equal(dot().style.left,left+100+'px')
+    assert.equal(dot().style.top,top+85+'px')
+    option(false)
+    assert.ok(!dot())
     pointer(image,'move',100,85,0,true)
     assert.equal(dialog(),undefined)
     pointer(image,'down',100,85,0,true)
-    pointer(image,'up',100,85)
     await wait()
     const ui=dialog(),layer=ui.querySelector('canvas+canvas')
+    assert.ok(ui.querySelector('dialog.ready.first-stroke'))
+    pointer(image,'up',100,85)
+    assert.equal(ui.querySelector('dialog.first-stroke'),null)
     for(const el of [layer,ui.querySelector('dialog'),ui.querySelector('main')])el.getBoundingClientRect=bounds
     const undo=ui.querySelector('[title=撤销]')
+    assert.equal(undo.disabled,true)
+    const swatch=ui.querySelector('.swatch')
+    const toggleMix=async child=>{
+      const el=swatch.querySelector(child)
+      pointer(el,'down',20,150)
+      pointer(el,'up',20,150)
+      el.click()
+      await new Promise(resolve=>w.requestAnimationFrame(resolve))
+    }
+    await toggleMix('b')
+    assert.equal(ui.querySelector('#mix').hidden,false)
+    assert.equal(swatch.getAttribute('aria-expanded'),'true')
+    click('蓝')
+    await toggleMix('small')
+    assert.equal(ui.querySelector('#mix').hidden,true)
+    assert.equal(swatch.getAttribute('aria-expanded'),'false')
+    assert.equal(swatch.style.getPropertyValue('--paint'),'#2064fa')
     assert.equal(undo.disabled,true)
     pointer(layer,'down',100,85)
     pointer(layer,'up',280,85)
@@ -2866,6 +2952,19 @@ for(const side of [false,true]){
     assert.equal(undo.disabled,false)
     click('撤销')
     assert.equal(undo.disabled,true)
+    // Re-aim the same arrow twice, even with freehand smoothing disabled.
+    click('自动平滑')
+    pointer(layer,'down',300,80)
+    pointer(layer,'move',500,80)
+    time+=310
+    pointer(layer,'move',120,240)
+    pointer(layer,'up',300,320)
+    pointer(layer,'down',300,190)
+    pointer(layer,'up',300,190)
+    assert.equal(ui.querySelector('.fill').disabled,true)
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Delete'}))
+    assert.equal(ui.querySelector('[title=清空标记]').disabled,true)
+    click('自动平滑')
     pointer(layer,'down',110,120,2)
     pointer(layer,'up',110,120,2)
     // Some platforms deliver contextmenu after pointerup.
@@ -2875,7 +2974,7 @@ for(const side of [false,true]){
     assert.equal(ui.querySelector('.menu').hidden,true)
     layer.dispatchEvent(new w.WheelEvent('wheel',{altKey:true,deltaY:-100,bubbles:true,cancelable:true}))
     assert.equal(ui.querySelector('#mix').hidden,false)
-    assert.equal(ui.querySelector('[title=画笔]').getAttribute('aria-pressed'),'true')
+    assert.equal(ui.querySelector('[title=自动平滑]').getAttribute('aria-pressed'),'true')
     w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape'}))
     pointer(layer,'down',100,120)
     time+=280
@@ -2933,13 +3032,14 @@ for(const side of [false,true]){
     }
     const port=image.parentElement
     port.scrollLeft=34;port.scrollTop=48
+    image.style.cursor=side?'grabbing':'grab'
     image.style.transform='scale(2)'
     const snapshot=()=>[port.scrollLeft,port.scrollTop,image.style.cssText,image.src]
     const original=snapshot()
     const event={bubbles:true,composed:true,cancelable:true,altKey:true,clientX:10,clientY:10}
     const wheel=el=>el.dispatchEvent(new w.WheelEvent('wheel',{...event,deltaY:100}))
     const right=el=>el.dispatchEvent(new w.MouseEvent('contextmenu',{...event,altKey:false,button:2}))
-    const tool=()=>dialog().querySelector('.bar>button[aria-pressed=true]').title
+    const smooth=()=>dialog().querySelector('[title=自动平滑]').getAttribute('aria-pressed')
     image.dispatchEvent(new w.WheelEvent('wheel',{...event,altKey:false,deltaY:20}))
     assert.equal(dialog(),undefined)
     assert.equal(wheel(image),true)
@@ -2950,13 +3050,16 @@ for(const side of [false,true]){
     const layer=dialog().querySelector('canvas+canvas')
     assert.equal(dialog().querySelector('dialog').classList.contains('side'),side)
     assert.equal(wheel(layer),true)
-    assert.equal(tool(),'画笔')
-    click('方框')
+    assert.equal(smooth(),'true')
+    click('自动平滑')
     assert.equal(wheel(layer),true)
-    assert.equal(tool(),'方框')
+    assert.equal(smooth(),'false')
+    let time=1000
+    w.performance.now=()=>time
     layer.getBoundingClientRect=()=>({left:0,top:0,width:800,height:450})
     const pointer=(x,y)=>({pointerId:1,button:0,clientX:x,clientY:y,preventDefault(){}})
     layer.onpointerdown(pointer(30,40))
+    time+=280
     layer.onpointermove(pointer(180,140))
     const scroll=deltaY=>layer.dispatchEvent(new w.WheelEvent('wheel',{deltaY,bubbles:true,cancelable:true}))
     assert.equal(scroll(90),false)
@@ -2971,8 +3074,7 @@ for(const side of [false,true]){
     click('撤销')
     assert.equal(size(),'300 × 200')
     click('重做')
-    click('画笔')
-    assert.equal(tool(),'画笔')
+    assert.equal(smooth(),'false')
     layer.onpointerdown(pointer(70,80))
     layer.onpointerup(pointer(150,130))
     let exported
@@ -2993,13 +3095,42 @@ for(const side of [false,true]){
     image.dispatchEvent(new w.PointerEvent('pointerdown',{...event,pointerId:2}))
     image.dispatchEvent(new w.PointerEvent('pointerup',{...event,pointerId:2,altKey:false,clientX:36}))
     await wait()
-    assert.equal(tool(),'画笔')
+    assert.equal(smooth(),'false')
     assert.equal(dialog().querySelector('[title=撤销]').disabled,false)
     assert.equal(dialog().querySelector('.selection').hidden,true)
     right(dialog().querySelector('canvas+canvas'))
     assert.equal(dialog().querySelector('[role=menu]').hidden,true)
+    // Option alone temporarily restores the pointer. Only the next
+    // primary click exits, even with existing marks.
+    const canvas=dialog().querySelector('canvas+canvas')
+    const paint=()=>new Promise(resolve=>w.requestAnimationFrame(resolve))
+    const option=held=>w.dispatchEvent(new w.KeyboardEvent(held?'keydown':'keyup',{key:'Alt',altKey:held}))
+    option(true)
+    await paint()
+    assert.equal(canvas.style.cursor,image.style.cursor)
+    assert.ok(dialog().querySelector('[data-mark-tip]'))
+    option(false)
+    assert.equal(dialog().querySelector('[data-mark-tip]'),null)
+    await paint()
+    assert.equal(dialog().querySelector('[title=撤销]').disabled,false)
+    option(true)
+    canvas.dispatchEvent(new w.PointerEvent('pointerdown',{...event,pointerId:3,button:0}))
+    canvas.dispatchEvent(new w.PointerEvent('pointermove',{...event,pointerId:3,clientX:100}))
+    canvas.dispatchEvent(new w.PointerEvent('pointerup',{...event,pointerId:3,button:0}))
+    assert.equal(dialog().querySelector('[title=撤销]').disabled,false)
+    for(const type of ['pointerdown','pointerup']){
+      assert.equal(canvas.dispatchEvent(new w.PointerEvent(type,{...event,pointerId:3,button:0})),false)
+    }
+    assert.equal(dialog(),undefined)
+    option(false)
+    for(const type of ['pointerdown','pointerup'])
+      image.dispatchEvent(new w.PointerEvent(type,{...event,pointerId:4,button:0}))
+    await wait()
+    assert.equal(dialog().querySelector('[title=撤销]').disabled,true)
     click('更多操作')
-    click('取消')
+    for(const label of ['取消','放大','缩小','适应窗口'])
+      assert.equal(dialog().querySelector('.menu [title="'+label+'"]'),null)
+    click('退出标记')
     assert.equal(dialog(),undefined)
     assert.equal(image.isConnected,true)
     assert.deepEqual(snapshot(),original)
@@ -3045,13 +3176,13 @@ for(const side of [false,true]){
     notify()
     assert.equal(width(),enlarged)
     assert.equal(main.scrollLeft,64)
-    click('放大')
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'=',metaKey:true}))
     const manual=width()
     assert.ok(manual>enlarged)
     viewportWidth=540
     notify()
     assert.equal(width(),manual)
-    click('适应窗口')
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'0',metaKey:true}))
     assert.equal(width(),516)
     bar=0
     viewportWidth=600
@@ -3139,7 +3270,6 @@ test('sidebar marking handles reversible clear, exits immediately and never fall
   tool.click()
   await wait()
   const layer=dialog().querySelector('canvas+canvas')
-  click('画笔')
   layer.onpointerdown({pointerId:1,button:0,clientX:10,clientY:10,preventDefault(){}})
   layer.onpointerup({pointerId:1,clientX:50,clientY:30})
   const clear=dialog().querySelector('[title="清空标记"]')
@@ -3275,9 +3405,9 @@ test('live HTML forwards a quick Option stroke during capture and ignores page o
   }
   requests[1].port1.onmessage({data:{bitmap:new w.ImageBitmap()}})
   await wait()
-  assert.equal(editor().querySelector('[title=画笔]').getAttribute('aria-pressed'),'true')
+  assert.equal(editor().querySelector('[title=自动平滑]').getAttribute('aria-pressed'),'true')
   assert.equal(editor().querySelector('[title=撤销]').disabled,false)
-  editor().querySelector('[title=取消]').click()
+  editor().querySelector('[title=退出标记]').click()
   relay('escape')
   assert.equal(viewer.host.isConnected,true)
 })
@@ -3430,4 +3560,154 @@ test('confirmed sidebar HTML attachment follows the host script toggle and retai
   assert.equal(root.querySelector('[title="画笔标记"]'),pen)
   assert.equal(pen.getAttribute('aria-disabled'),'false')
   assert.equal(frame.isConnected,false)
+})
+
+function composerHarness(t){
+  const store=new Map(),released=[],published=[]
+  let input
+  const env=markHarness(t,(services,w,draft,scope)=>{
+    const image=(id,file)=>{
+      const a={kind:'image',id,file,previewUrl:'blob:'+id}
+      store.set(id,a)
+      return a
+    }
+    for(const id of ['first','second'])image(id,new w.File(['old'],id+'.jpg',{type:'image/jpeg'}))
+    store.set('doc',{kind:'file',id:'doc'})
+    Object.assign(draft,{attachmentIds:['first','doc','second'],phase:'plain',draft:'已有草稿'})
+    input={state:{getSnapshot:()=>draft},attachmentIds:draft.attachmentIds,publish(){
+      draft.attachmentIds=this.attachmentIds
+      published.push([...this.attachmentIds])
+    }}
+    services.conversation={
+      input:{for(ctx){assert.equal(ctx,scope);return input}},
+      resolveDraftAttachments:ids=>ids.map(id=>store.get(id)).filter(Boolean),
+      createDrafts(id,files,upload){
+        assert.equal(id,'id')
+        assert.equal(upload,true)
+        return files.map(file=>image('edited'+published.length,file))
+      },
+      releaseDraftAttachment(id){released.push(id);store.delete(id)}
+    }
+  })
+  env.binding.session.getSnapshot=()=>({subagent:null})
+  const card=env.target.parentElement
+  card.dataset.composerSession='id'
+  card.insertAdjacentHTML('afterbegin','<button aria-busy="false"><img src="blob:first"></button><button aria-busy="true"><img src="blob:second"></button>')
+  const open=async()=>{
+    card.querySelectorAll('img')[1].click()
+    await wait()
+  }
+  const mark=async()=>{
+    env.root().querySelector('[title="画笔标记"]').click()
+    await wait()
+    const ui=env.dialog(),layer=ui.querySelector('canvas+canvas')
+    for(const el of [layer,ui.querySelector('main'),ui.querySelector('dialog')])
+      el.getBoundingClientRect=()=>({left:0,top:0,width:800,height:450,right:800,bottom:450})
+    const point=(x,y)=>({pointerId:1,button:0,clientX:x,clientY:y,preventDefault(){}})
+    return (x,y,hold=false)=>{
+      let time=1000
+      env.w.performance.now=()=>time
+      layer.onpointerdown(point(x,y))
+      if(hold)time+=280
+      layer.onpointerup(point(x+180,y+110))
+    }
+  }
+  return {...env,store,released,published,input,open,mark}
+}
+test('composer gallery isolates unsent images and updates only the confirmed slot',async t=>{
+  const {w,root,target,dialog,click,draft,added,open,mark,store,published,released}=composerHarness(t)
+  await open()
+  const viewer=root(),cells=viewer.querySelectorAll('.thumb')
+  assert.equal(cells.length,2)
+  assert.equal(viewer.querySelector('#older').hidden,true)
+  assert.equal(viewer.querySelector('#openSide'),null)
+  const name=()=>viewer.querySelector('#name').textContent
+  assert.equal(name(),'second.jpg')
+  w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowUp'}))
+  await wait()
+  assert.equal(name(),'first.jpg')
+  cells[1].click()
+  await wait()
+  const hero=viewer.querySelector('.current img.hero')
+  const draw=await mark()
+  assert.equal(viewer.querySelector('#viewer').inert,true)
+  assert.equal(dialog().querySelector('[title="添加到对话"]'),null)
+  assert.equal(dialog().querySelector('.batch').hidden,true)
+  draw(80,75)
+  click('退出标记')
+  assert.ok(dialog().querySelector('.confirm[open]'))
+  click('继续编辑')
+  assert.equal(dialog().querySelector('[title=撤销]').disabled,false)
+  click('退出标记')
+  click('不保存')
+  assert.equal(dialog(),undefined)
+  assert.deepEqual(published,[])
+  assert.deepEqual(released,[])
+  ;(await mark())(120,90)
+  w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',metaKey:true}))
+  assert.deepEqual(published,[])
+  dialog().querySelector('.confirm [title=保存到草稿]').click()
+  await wait()
+  assert.equal(dialog(),undefined)
+  assert.deepEqual(published,[['first','doc','edited0']])
+  assert.deepEqual(released,['second'])
+  assert.equal(draft.draft,target.textContent)
+  assert.equal(store.get('edited0').file.name,'second.png')
+  assert.equal(store.get('edited0').file.type,'image/png')
+  assert.equal(viewer.querySelector('#viewer').inert,false)
+  assert.equal(hero.src,'blob:edited0')
+  assert.equal(hero.isConnected,true)
+  assert.deepEqual(added,[])
+  cells[0].click()
+  await wait()
+  cells[1].click()
+  await wait()
+  assert.equal(viewer.querySelector('.current img.hero').src,'blob:edited0')
+})
+test('composer rejects a busy or failed replacement, rolls back and keeps the ink for retry',async t=>{
+  const {open,mark,input,draft,dialog,click,published,released,store}=composerHarness(t)
+  await open()
+  ;(await mark())(50,60)
+  async function save(){
+    click('退出标记')
+    dialog().querySelector('.confirm [title=保存到草稿]').click()
+    await wait()
+    assert.equal(dialog().querySelector('[title=撤销]').disabled,false)
+    assert.deepEqual(draft.attachmentIds,['first','doc','second'])
+    assert.deepEqual(published,[])
+    assert.ok(store.has('second'))
+  }
+  draft.phase='sending'
+  await save()
+  assert.deepEqual(released,[])
+  draft.phase='plain'
+  input.publish=()=>{throw Error('failed')}
+  await save()
+  assert.equal(input.attachmentIds,draft.attachmentIds)
+  assert.deepEqual(released,['edited0'])
+})
+test('box preference persists across editors and a draft crop needs explicit confirmation',async t=>{
+  const {open,mark,dialog,click,published,w}=composerHarness(t)
+  await open()
+  const frame=async()=>{
+    ;(await mark())(100,100,true)
+    return dialog().querySelector('.measure').textContent
+  }
+  assert.equal(await frame(),'')
+  click('切换为截图')
+  click('退出标记')
+  click('不保存')
+  assert.equal(await frame(),'360 × 220')
+  click('切换为方框')
+  click('退出标记')
+  click('不保存')
+  assert.equal(await frame(),'')
+  click('切换为截图')
+  click('退出标记')
+  let size
+  w.HTMLCanvasElement.prototype.toBlob=function(fn){size=[this.width,this.height];fn(new w.Blob(['png']))}
+  click('保存截图 1 · 360 × 220')
+  await wait()
+  assert.deepEqual(size,[360,220])
+  assert.deepEqual(published,[['first','doc','edited0']])
 })

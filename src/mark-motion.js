@@ -7,7 +7,7 @@ export function snap(a, v) {
 }
 
 // Closed-form damped spring. A change of target preserves the current velocity.
-export function motion(f, loop, signal) {
+export function springLoop(loop, signal) {
   const media = matchMedia('(prefers-reduced-motion:reduce)')
   let elapsed = 0,
     last = 0,
@@ -44,6 +44,18 @@ export function motion(f, loop, signal) {
     active = true
     return a.x
   }
+  return {
+    wake,
+    spring,
+    media,
+    again() {
+      active = true
+    }
+  }
+}
+
+export function motion(f, loop, signal) {
+  const clock = springLoop(loop, signal)
   function disk(x, y, r, col) {
     if (r < 0.08) return
     f.fillStyle = col
@@ -155,18 +167,5 @@ export function motion(f, loop, signal) {
     f.restore()
   }
 
-  return {
-    wake,
-    spring,
-    disk,
-    shadow,
-    thread,
-    handle,
-    mini,
-    paintCorners,
-    media,
-    again() {
-      active = true
-    }
-  }
+  return {...clock, disk, shadow, thread, handle, mini, paintCorners}
 }

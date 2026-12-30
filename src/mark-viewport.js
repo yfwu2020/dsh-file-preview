@@ -1,6 +1,6 @@
 // The preview stays mounted. Align the ink with its rendered pixels (including
 // transforms and scroll offsets), not the natural size or the whole dialog.
-export function markViewport(shot,main,figure,percent,signal){
+export function markViewport(shot,main,figure,signal){
   const {target,slice,canvas}=shot
   const dialog=main.closest('dialog')
   const port=target.closest('[data-document-zoom-scrollport],.site.pdf,.panel,[data-textpreview-body]')||target
@@ -9,7 +9,6 @@ export function markViewport(shot,main,figure,percent,signal){
     zoom=w/canvas.width
     figure.style.width=w+'px'
     figure.style.height=h+'px'
-    percent.textContent=Math.round(zoom*100)+'%'
   }
   function align(){
     const rect=target.getBoundingClientRect(),clip=port.getBoundingClientRect()

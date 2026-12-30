@@ -1,9 +1,9 @@
 import {clamp} from './mark-ink.js'
 import {S, snap} from './mark-motion.js'
 
-// The glass, selection and individual glyphs have separate springs. Only
+// The glass and individual glyphs have separate springs. Only
 // the glyphs follow the pointer, so each button keeps its full hit area.
-export function markToolbar(bar, freehand, box, fill, fx, signal) {
+export function markToolbar(bar, smooth, fx, signal) {
   const footer = bar.parentElement,
     dialog = footer.closest('dialog')
   const side = dialog.classList.contains('side')
@@ -11,11 +11,8 @@ export function markToolbar(bar, freehand, box, fill, fx, signal) {
   const enter = S(0),
     focus = S(0),
     shine = S(0),
-    position = S(0),
-    expand = S(0)
-  const puck = document.createElement('span')
-  puck.className = 'tool-focus'
-  bar.prepend(puck)
+    curve = S(Number(smooth.getAttribute('aria-pressed') === 'true'))
+  const glyph = smooth.querySelector('path')
   const keys = [...footer.querySelectorAll('button')].map((el) => ({
     el,
     lift: S(0),
@@ -23,10 +20,7 @@ export function markToolbar(bar, freehand, box, fill, fx, signal) {
     arrive: S(0),
     drift: S(0)
   }))
-  let pointer,
-    held,
-    area,
-    started = false
+  let pointer, held, area
   function track(e) {
     pointer = side ? e.clientY : e.clientX
     wake()
@@ -59,17 +53,13 @@ export function markToolbar(bar, freehand, box, fill, fx, signal) {
     wake()
   }
   for (const event of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(event, release, {signal, capture: true})
-  function draw(boxTool) {
+  function draw() {
     if (!dialog.classList.contains('ready') || dialog.classList.contains('first-stroke')) return
     const t = spring(enter, 1, 20, 0.76)
-    const shown = spring(expand, Number(boxTool), 26, 0.85)
-    const space = clamp(shown)
-    const axis = side ? 'height' : 'width'
-    const unit = side ? box.offsetHeight : box.offsetWidth
-    fill.style[axis] = unit * space + 'px'
-    fill.style.opacity = space
-    fill.style.marginInlineStart = side ? '' : -3 * (1 - space) + 'px'
-    fill.style.marginBlockStart = side ? -3 * (1 - space) + 'px' : ''
+    // Let the sharp bends round out as smoothing turns on.
+    const k = spring(curve, Number(smooth.getAttribute('aria-pressed') === 'true'), 25, 0.76)
+    const path = `M3 17 C${3 + 4 * k} 17 ${9 - 4 * k} 7 9 7 S${15 - 4 * k} 17 15 17 S${21 - 4 * k} 7 21 7`
+    if (glyph.getAttribute('d') !== path) glyph.setAttribute('d', path)
     footer.style.opacity = clamp(t * 1.5)
     const offset = (1 - t) * 22
     const width = 1 - (side ? 0.06 : 0.22) * (1 - t),
@@ -78,14 +68,6 @@ export function markToolbar(bar, freehand, box, fill, fx, signal) {
       ? 'translate(' + -offset + 'px,-50%) scale(' + width + ',' + height + ')'
       : 'translate(-50%,' + offset + 'px) scale(' + width + ',' + height + ')'
 
-    const active = boxTool ? box : freehand
-    const target = side ? active.offsetTop : active.offsetLeft
-    if (!started) snap(position, target)
-    const at = spring(position, target, 29, 0.79)
-    const stretch = Math.min(0.19, Math.abs(position.v) * 0.00045)
-    puck.style.transform = side
-      ? 'translateY(' + at + 'px) scale(' + (1 - stretch * 0.36) + ',' + (1 + stretch) + ')'
-      : 'translateX(' + at + 'px) scale(' + (1 + stretch) + ',' + (1 - stretch * 0.36) + ')'
     const r = footer.getBoundingClientRect(),
       d = dialog.getBoundingClientRect()
     area = {x: r.left - d.left, y: r.top - d.top, w: r.width, h: r.height}
@@ -105,7 +87,7 @@ export function markToolbar(bar, freehand, box, fill, fx, signal) {
       const push = spring(key.press, Number(el === held), 39, 0.69)
       const drift = spring(key.drift, delta * weight * 0.19, 31, 0.8)
       const rise = spring(key.arrive, 1, 28 - 8 * clamp(Math.abs(pos - mid) / (mid || 1)), 0.73)
-      const k = (1 + 0.16 * hover - 0.2 * push) * (1 - 0.42 * (1 - rise)) * (el === fill ? 0.6 + 0.4 * space : 1)
+      const k = (1 + 0.16 * hover - 0.2 * push) * (1 - 0.42 * (1 - rise))
       const cross = (media.matches ? 0 : 2.2 * hover - 1.8 * push) - 7 * (1 - rise)
       el.style.setProperty(
         '--glyph',
@@ -113,7 +95,6 @@ export function markToolbar(bar, freehand, box, fill, fx, signal) {
       )
       el.style.setProperty('--warm', hover)
     }
-    started = true
   }
   function contains(p) {
     return area && p.x > area.x - 19 && p.x < area.x + area.w + 19 && p.y > area.y - 19 && p.y < area.y + area.h + 19

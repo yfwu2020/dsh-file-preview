@@ -1,20 +1,47 @@
 import {make} from './content.js'
 import {button} from './mark-ui.js'
 import {markViewport} from './mark-viewport.js'
-import {clamp, dist, stroke, infer, nearestInk, handleSpot as inkSpot} from './mark-ink.js'
+import {gripPainter, adjustInk, adjustArrow, grips, markBounds, deleteSpot} from './mark-edit.js'
+import {
+  clamp,
+  dist,
+  between,
+  trackClosure,
+  fillable,
+  stroke,
+  infer,
+  arrow,
+  nearestInk,
+  handleSpot as inkSpot
+} from './mark-ink.js'
+import {requestFrameCursor} from './mark-gestures.js'
+import {brushTip, cursorThreshold} from './mark-tip.js'
 import {markToolbar} from './mark-toolbar.js'
 import {cropAt, cropRegion, cropSet} from './mark-crops.js'
 import {pullHandle} from './mark-pull.js'
 import {motion, S, snap} from './mark-motion.js'
 import {inkColors, mixer} from './mark-mixer.js'
 
-const prefs = {width: 4, color: inkColors[0], fill: false}
+const prefs = {width: 4, color: inkColors[0], fill: false, smooth: true}
+
+const boxKey = 'dsh-file-preview:box-mode'
+let preferCrop = false
+try {
+  preferCrop = localStorage.getItem(boxKey) === 'crop'
+} catch {}
+function rememberBox(crop) {
+  if (preferCrop === crop) return
+  preferCrop = crop
+  try {
+    localStorage.setItem(boxKey, crop ? 'crop' : 'rect')
+  } catch {}
+}
 
 export function brushPreview() {
   return {color: prefs.color, width: prefs.width}
 }
 
-export function drawing({shot, layer, main, bar, choice, signal, historyChanged, add, say, initial}) {
+export function drawing({shot, layer, main, bar, item, draft, signal, historyChanged, add, say, initial}) {
   const base = shot.canvas,
     dialog = main.closest('dialog')
   const page = {w: base.width, h: base.height, marks: [], steps: []}
@@ -51,7 +78,6 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
     rect,
     origin,
     scale,
-    boxTool = false,
     space = false,
     spotCache
   let pen,
@@ -69,7 +95,7 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
     dim = S(0),
     stretch = S(0),
     corners = S(0)
-  let chosen, adjust, slide, frameHint, dockPos, hoveredCrop, lastCrop
+  let selected, chosen, adjust, slide, frameHint, dockPos, hoveredCrop, lastCrop
   const crops = cropSet()
   function send(mark) {
     if (mark?.crop && crops.added(mark)) return say('这张截图已加入对话')
@@ -78,32 +104,42 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
   const tail = pullHandle({fx, f, coarse, signal, thumb, handleSpot, add: send})
   const palette = mixer(dialog, {...fx, f}, brush, {nearStroke, inside, renderInk, controls, history, onClose: hoverReset})
   const swatch = button(bar, '颜色和粗细', null, () => {
+    if (palette.current && !palette.current.held) return palette.finishMix()
     if (action()) return
     const r = swatch.getBoundingClientRect()
     palette.beginMix({x: r.left + r.width / 2 - origin.left, y: r.top + r.height / 2 - origin.top})
   })
   swatch.className = 'swatch'
+  swatch.setAttribute('aria-controls', palette.mixBox.id)
   const weight = make('small')
   swatch.replaceChildren(make('b'), weight)
-  const freehand = button(bar, '画笔', 'pen', () => selectBoxTool(false))
-  const boxButton = button(bar, '方框', 'rect', () => selectBoxTool(true))
-  const fill = button(bar, '填充方框', 'fill', () => {
-    brush.fill = !brush.fill
+  const smooth = button(bar, '自动平滑', 'smooth', () => {
+    if (action()) return
+    prefs.smooth = brush.smooth = !brush.smooth
+    smooth.setAttribute('aria-pressed', brush.smooth)
+    wake()
+  })
+  smooth.setAttribute('aria-pressed', brush.smooth)
+  smooth.setAttribute('aria-description', '收笔前停顿时平滑手绘曲线，不影响箭头和形状识别')
+  const washes = new WeakMap(),
+    seams = new WeakMap()
+  const fill = button(bar, '填充', 'fill', () => {
+    if (action()) return
+    if (selected) {
+      if (!fillable(selected)) return
+      history()
+      if (!washes.has(selected)) washes.set(selected, S(+!!selected.fill))
+      selected.fill = !selected.fill
+      renderInk()
+    } else brush.fill = !brush.fill
     controls()
+    wake()
   })
   fill.className = 'fill'
-  function extra(label, icon, run) {
-    const menu = choice.parentElement
-    const el = button(menu, label, icon, () => {
-      menu.hidden = true
-      run()
-    })
-    el.setAttribute('role', 'menuitem')
-    el.append(label)
-    choice.before(el)
-    return el
-  }
-  const remove = extra('取消选区', 'crop', () => {
+  const trash = button(dialog, '删除标记', 'clear', deleteSelected)
+  trash.className = 'trash'
+  trash.hidden = true
+  const remove = item('取消选区', 'crop', () => {
     if (!cropBox() || action()) return
     history()
     const current = cropBox()
@@ -116,21 +152,19 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
   bar.append(selection, make('i'))
   const undo = button(bar, '撤销', 'undo', () => moveHistory(page.steps, future))
   const redo = button(bar, '重做', 'redo', () => moveHistory(future, page.steps))
-  const clear = extra('清空标记', 'clear', () => {
+  const clear = item('清空标记', 'clear', () => {
     if (action()) return
     history()
+    disappearance = null
     page.marks = []
     refresh()
   })
-  button(choice, '缩小', 'minus', () => zoom(1 / 1.25))
-  const percent = button(choice, '适应窗口', null, () => zoom(0))
-  button(choice, '放大', 'plus', () => zoom(1.25))
   const batch = button(bar, '全部加入', null, () => {
     if (!action()) add(crops.batch)
   })
   batch.className = 'batch'
-  const toolbar = markToolbar(bar, freehand, boxButton, fill, fx, signal)
-  const viewport = markViewport(shot, main, figure, percent, signal)
+  const toolbar = markToolbar(bar, smooth, fx, signal)
+  const viewport = markViewport(shot, main, figure, signal)
 
   // Only the transient UI uses pane-local CSS pixels. Ink and the export
   // region always stay in the coordinate system of the original bitmap.
@@ -223,16 +257,18 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
   function controls() {
     undo.disabled = !page.steps.length
     redo.disabled = !future.length
-    historyChanged(undo.disabled, redo.disabled)
+    historyChanged(undo.disabled, redo.disabled, !page.marks.length)
     clear.disabled = !page.marks.length
+    swatch.setAttribute('aria-expanded', !!palette.current)
     swatch.style.setProperty('--paint', brush.color)
     weight.textContent = brush.width + ' px'
-    fill.inert = !boxTool
-    fill.setAttribute('aria-pressed', brush.fill)
+    fill.disabled = !!selected && !fillable(selected)
+    fill.setAttribute('aria-pressed', selected ? !fill.disabled && !!selected.fill : brush.fill)
+    fill.setAttribute('aria-label', selected ? '填充选中图形' : '填充新画的闭合图形')
     crops.sync(page.marks)
     if (!crops.list.includes(hoveredCrop)) hoveredCrop = null
     if (!action()) updateHover(mouse)
-    batch.hidden = crops.list.length < 2
+    batch.hidden = draft || crops.list.length < 2
     batch.disabled = !crops.pending.length
     const label = crops.picking ? '加入所选' : crops.pending.length < crops.list.length ? '加入剩余' : '全部加入'
     batch.textContent = label + ' ' + crops.batch.length
@@ -243,16 +279,9 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
     measure.textContent = crop ? Math.round(crop.w) + ' × ' + Math.round(crop.h) : ''
     if (!palette.current) Object.assign(prefs, {width: brush.width, color: brush.color, fill: brush.fill})
   }
-  function selectBoxTool(value) {
-    if (action()) return
-    boxTool = value
-    freehand.setAttribute('aria-pressed', !boxTool)
-    boxButton.setAttribute('aria-pressed', boxTool)
-    controls()
-    wake()
-  }
   function snapshot() {
-    return page.marks.map((m) => ({...m, box: m.box && {...m.box}}))
+    // Point arrays and box bounds are replaced, never edited in place.
+    return {marks: page.marks.map(({ease, ...m}) => m), index: page.marks.indexOf(selected)}
   }
   function history(previous = snapshot()) {
     page.steps.push(previous)
@@ -262,12 +291,34 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
   function moveHistory(from, to) {
     if (action() || !from.length) return
     to.push(snapshot())
-    page.marks = from.pop()
+    const {marks, index} = from.pop()
+    transition(page.marks, marks)
+    page.marks = marks
+    refresh(marks[index])
+  }
+  let disappearance
+  function transition(before, after) {
+    const restore = after.length > before.length
+    const [larger, smaller] = restore ? [after, before] : [before, after]
+    const points = new Set(smaller.map((m) => m.pts))
+    const m = larger.length === smaller.length + 1 && larger.find((m) => !points.has(m.pts))
+    if (!m || m.crop) {
+      disappearance = null
+      return
+    }
+    const amount = disappearance?.m.pts === m.pts ? disappearance.amount : S(restore ? 0 : 1)
+    disappearance = {m, amount, restore}
+  }
+  function deleteSelected() {
+    if (!selected || action() || main.inert) return
+    history()
+    const next = page.marks.filter((m) => m !== selected)
+    transition(page.marks, next)
+    page.marks = next
     refresh()
   }
-  function refresh() {
-    const m = page.marks.at(-1)
-    selectBox(m?.box ? m : page.marks.findLast((item) => item.crop))
+  function refresh(m) {
+    selectMark(m || null)
     hoverReset()
     renderInk()
     controls()
@@ -279,21 +330,41 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
   function paint(final = false) {
     g.clearRect(0, 0, page.w, page.h)
     for (const m of page.marks) {
-      stroke(g, m, final ? m.amount : (m.ease?.x ?? m.amount), !final && m === chosen ? blend.x : +!!m.crop)
+      if (final) stroke(g, m)
+      else if (!disappearance?.restore || disappearance.m !== m)
+        stroke(g, m, m.ease?.x ?? m.amount, m === chosen ? blend.x : +!!m.crop, seams.get(m)?.x, washes.get(m)?.x)
     }
-    if (pen) stroke(g, pen, shape.x, pen.rectTool ? blend.x : 0)
+    if (!final && disappearance) {
+      const {m, amount} = disappearance
+      const {x, y, w, h} = markBounds(m),
+        k = 0.92 + 0.08 * amount.x
+      g.save()
+      g.globalAlpha = clamp(amount.x)
+      g.translate((x + w / 2) * (1 - k), (y + h / 2) * (1 - k))
+      g.scale(k, k)
+      stroke(g, m)
+      g.restore()
+    }
+    if (pen && (pen.began || pen.rectTool || (!tapTarget && !priorSelection)))
+      stroke(g, pen, shape.x, pen.rectTool ? blend.x : 0, seams.get(pen)?.x)
     inkDirty = false
   }
   function obstructed(p) {
+    if (trashPos && dist(p, trashPos) < 34) return true
+    if (selected && grips(selected, bounds(markBounds(selected)), screen).some((q) => dist(q, p) < 25)) return true
     if (chosen && dockPos && p.x > dockPos.x - 18 && p.x < dockPos.x + 164 && p.y > dockPos.y - 18 && p.y < dockPos.y + 54)
       return true
     return toolbar.contains(p)
   }
   function handleSpot() {
-    if (!page.marks.length) return
+    if (draft || !page.marks.length) return
     if (crops.list.length) return hoveredCrop && frameSpot(hoveredCrop)
     if (spotCache?.view !== view) {
-      const result = chosen ? frameSpot() : inkSpot(base, page.marks, view, rect, screen, scale, null, obstructed)
+      const hit = inside(mouse) && nearestInk(page.marks, toDoc(mouse), scale)
+      const result =
+        chosen && (!hit || hit.m === chosen)
+          ? frameSpot()
+          : inkSpot(base, page.marks, view, rect, screen, scale, hit, obstructed)
       spotCache = {view, result}
     }
     return spotCache.result
@@ -313,12 +384,12 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
       updateHover(p)
       return
     }
-    if (!page.marks.length || !inside(p) || tail.hit(p)) return
+    if (draft || !page.marks.length || !inside(p) || tail.hit(p)) return
     const hit = nearestInk(page.marks, toDoc(p), scale)
     if (!hit) return
     const old = spotCache?.view === view && spotCache.result
     const a = screen(hit.anchor)
-    if (old && old.mark === hit.m && dist(a, old.a) < 9) return
+    if (old && old.mark === hit.m && (dist(a, old.a) < 9 || (hit.interior && dist(p, old.q) < 55))) return
     let result
     if (old && old.mark === hit.m) {
       const q = {x: a.x + old.q.x - old.a.x, y: a.y + old.q.y - old.a.y}
@@ -341,7 +412,14 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
   function cropBox() {
     return hoveredCrop || (crops.list.includes(lastCrop) && lastCrop) || (chosen?.crop && chosen) || crops.list.at(-1)
   }
-  function selectBox(m) {
+  function selectMark(m) {
+    if (m && selected !== m) {
+      trashPos = null
+      snap(reveal, 0)
+      snap(liftTrash, 0)
+    }
+    selected = m
+    if (!m?.box) m = null
     if (chosen !== m) {
       snap(showMode, 0)
       snap(corners, 0)
@@ -377,7 +455,8 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
     return {x: a.x, y: a.y, w: b.w * scale, h: b.h * scale}
   }
   function arm(p) {
-    snap(blend, 0)
+    p.crop = preferCrop
+    snap(blend, +preferCrop)
     p.rectTool = true
     p.pts.length = 1
     placeBox(p, boxRect(p.pts[0], p.pts[0]))
@@ -388,29 +467,16 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
     m.origin = orig
     placeBox(m, boxRect(orig, q))
   }
-  function getEdge(m, p) {
-    const {x, y, w, h} = bounds(m.box)
-    const gap = coarse ? 14 : 9
-    if (p.x < x - gap || p.x > x + w + gap || p.y < y - gap || p.y > y + h + gap) return ''
-    const a = Math.abs(p.x - x) < gap ? 'w' : Math.abs(p.x - x - w) < gap ? 'e' : ''
-    const b = Math.abs(p.y - y) < gap ? 'n' : Math.abs(p.y - y - h) < gap ? 's' : ''
-    if (a && b) return b + a
-    if (a || b) return 'move'
-    return ''
-  }
-  function nearBox(p) {
-    const selectedEdge = chosen && getEdge(chosen, p)
-    if (selectedEdge) return {m: chosen, edge: selectedEdge}
-    for (let i = page.marks.length - 1; i >= 0; i--) {
-      const m = page.marks[i]
-      if (!m.box || m === chosen) continue
-      const edge = getEdge(m, p)
-      if (edge) return {m, edge}
-    }
+  function editHit(p, hit = nearestInk(page.marks, toDoc(p), scale)?.m) {
+    if (!selected) return
+    const b = bounds(markBounds(selected))
+    const grip = grips(selected, b, screen).find((q) => dist(q, p) < (coarse ? 14 : 9))
+    if (grip) return {m: selected, edge: grip.edge}
+    if (hit === selected) return {m: selected, edge: 'move'}
   }
   function beginAdjust(hit, p) {
-    selectBox(hit.m)
-    adjust = {...hit, orig: {...hit.m.box}, start: p}
+    const m = hit.m
+    adjust = {...hit, orig: markBounds(m), source: {...m}, start: p}
     hoverReset()
   }
   function hoverReset() {
@@ -427,29 +493,50 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
       adjust.moved = true
     }
     let {x, y, w, h} = b
+    if (edge === 'start' || edge === 'end') {
+      adjustArrow(m, adjust.source, edge, dx, dy, page, scale)
+      renderInk()
+      return
+    }
     if (edge === 'move') {
       x = clamp(x + dx, 0, page.w - w)
       y = clamp(y + dy, 0, page.h - h)
     } else {
-      const min = Math.min(16 / scale, w, h)
-      if (edge.endsWith('e')) w = clamp(w + dx, min, page.w - x)
+      const minW = Math.min(16 / scale, w),
+        minH = Math.min(16 / scale, h)
+      if (edge.endsWith('e')) w = clamp(w + dx, minW, page.w - x)
       else {
-        x = clamp(x + dx, 0, b.x + w - min)
+        x = clamp(x + dx, 0, b.x + w - minW)
         w = b.x + w - x
       }
-      if (edge.startsWith('s')) h = clamp(h + dy, min, page.h - y)
+      if (edge.startsWith('s')) h = clamp(h + dy, minH, page.h - y)
       else {
-        y = clamp(y + dy, 0, b.y + h - min)
+        y = clamp(y + dy, 0, b.y + h - minH)
         h = b.y + h - y
       }
     }
-    placeBox(m, {x, y, w, h})
+    if (edge !== 'move') {
+      if (!b.w) {
+        x = b.x
+        w = 0
+      }
+      if (!b.h) {
+        y = b.y
+        h = 0
+      }
+      if (!b.w && !b.h) {
+        const growth = (edge.endsWith('e') ? dx : -dx) + (edge.startsWith('s') ? dy : -dy)
+        m.width = clamp(adjust.source.width + growth, 1 / scale, 32 / scale)
+      }
+    }
+    if (m.box) placeBox(m, {x, y, w, h})
+    else adjustInk(m, adjust.source, b, {x, y, w, h})
     renderInk()
     wake()
   }
   function finishAdjust(cancel) {
     if (adjust.moved) {
-      if (cancel) placeBox(adjust.m, adjust.orig)
+      if (cancel) Object.assign(adjust.m, adjust.source)
       else history(adjust.previous)
     }
     adjust = null
@@ -459,6 +546,7 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
   }
   function switchCrop(crop) {
     if (!chosen) return
+    rememberBox(crop)
     if (!!chosen.crop !== crop) {
       history()
       chosen.crop = crop
@@ -556,7 +644,9 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
       checked: done || picked
     }
   }
+  let sizeBadge
   function frameFX() {
+    sizeBadge = null
     const current = pen?.rectTool ? pen : chosen
     const target = slide ? slide.value : +!!current?.crop
     const old = blend.x,
@@ -620,6 +710,7 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
           x = clamp(r.x, rect.left, rect.right - w - 4),
           y = clamp(r.y - 29, rect.top + 4, rect.bottom - 24)
         f.globalAlpha = clamp(k * (adjust ? 1 : amount))
+        sizeBadge = {x, y, w}
         f.fillStyle = '#202832cf'
         f.beginPath()
         f.roundRect(x, y, w, 21, 7)
@@ -663,13 +754,22 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
   function nearStroke(p) {
     return nearestInk(page.marks, toDoc(p), scale, false)?.m
   }
+  let tapTarget, priorSelection
   function startInk(p, now) {
+    tapTarget = nearestInk(page.marks, toDoc(p), scale)?.m
+    priorSelection = selected
     snap(shape, 0)
-    selectBox(null)
-    pen = {pts: [toDoc(p)], width: brush.width / scale, color: brush.color, still: now, from: p, start: p, created: now}
-    if (boxTool) {
-      arm(pen)
-      pen.fill = brush.fill
+    snap(magnet, 0)
+    selectMark(null)
+    pen = {
+      fill: brush.fill,
+      pts: [toDoc(p)],
+      width: brush.width / scale,
+      color: brush.color,
+      still: now,
+      from: p,
+      start: p,
+      created: now
     }
     renderInk()
     wake()
@@ -685,6 +785,15 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
       return
     }
     if (dist(p, m.start) > 4) m.began = true
+    // Once a straight stroke snaps, keep the original anchor. Only this
+    // gesture becomes an arrow, even if the pointer reverses direction.
+    if (m.form?.type === 'arrow') {
+      if (!dist(m.pts.at(-1), q)) return
+      m.pts = [m.pts[0], q]
+      m.form = arrow(m.pts)
+      renderInk()
+      return
+    }
     if (dist(q, m.pts.at(-1)) * scale < 0.65) return
     if (m.form && dist(p, m.from) < 6) return
     if (m.form) {
@@ -697,6 +806,9 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
       m.from = p
       m.checked = false
     }
+    const closed = !!m.closed
+    trackClosure(m, q, scale)
+    if (m.closed !== closed && !seams.has(m)) seams.set(m, S(+closed))
     m.pts.push(q)
     renderInk()
     wake()
@@ -706,10 +818,16 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
   }
   function endInk(cancel = false) {
     if (!pen) return
+    if (!cancel && (tapTarget || priorSelection) && (!pen.began || pen.rectTool) && dist(mouse, pen.start) < 4) {
+      selectMark(tapTarget || null)
+      cancel = true
+    } else if (cancel) selectMark(priorSelection)
+    tapTarget = priorSelection = null
     if (pen.entry && !pen.began && !pen.box) {
       if (!cancel) hint()
       cancel = true
     }
+    if (!cancel && pen.form?.type === 'arrow' && pen.form.chord * scale < 3) cancel = true
     if (!cancel && pen.box && Math.min(pen.box.w, pen.box.h) * scale < 9) cancel = true
     if (!cancel) {
       history()
@@ -721,18 +839,21 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
         pen.ease = springCopy(shape)
       } else delete pen.form
       if (pen.amount && pen.form?.type === 'rect') {
+        delete pen.closed
+        seams.delete(pen)
         placeBox(pen, pen.form.box)
         delete pen.form
         delete pen.amount
         delete pen.ease
       }
+      if (pen.rectTool) rememberBox(!!pen.crop)
       if (pen.crop) lastCrop = pen
       page.marks.push(pen)
       if (pen.box) {
-        selectBox(pen)
+        selectMark(pen)
       }
     }
-    if (cancel) selectBox(cropBox())
+
     pen = null
     snap(shape, 0)
     tail.reset(true)
@@ -747,7 +868,7 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
       arm(pen)
       renderInk()
     } else if (!pen.checked && now - pen.still >= 300 && !pen.resuming) {
-      pen.form = infer(pen.pts, scale)
+      pen.form = infer(pen.pts, scale, brush.smooth)
       pen.checked = true
       if (pen.form) snap(flash, 1)
     }
@@ -765,12 +886,99 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
     for (const m of page.marks) stroke(ctx, m)
     return {c, ratio: h / w}
   }
+  const reveal = S(0),
+    liftTrash = S(0),
+    magnet = S(0),
+    glow = S(0)
+  const paintGrips = gripPainter(f, fx)
+  let hoverInk, lastGlow, trashPos, gripMark
+  function selectionFX() {
+    const ready = !returning && !action() && !space && inside(mouse)
+    hoverInk = ready && !tail.hovered ? nearestInk(page.marks, toDoc(mouse), scale)?.m : null
+    if (hoverInk && hoverInk !== lastGlow) {
+      lastGlow = hoverInk
+      snap(glow, 0)
+    }
+    const light = spring(glow, hoverInk ? 1 : 0, 30)
+    if (lastGlow && !lastGlow.crop && light > 0.01 && page.marks.includes(lastGlow)) {
+      f.save()
+      f.beginPath()
+      f.rect(rect.x, rect.y, rect.width, rect.height)
+      f.clip()
+      f.translate(view.x, view.y)
+      f.scale(scale, scale)
+      f.globalAlpha = 0.12 * clamp(light)
+      stroke(f, {...lastGlow, width: lastGlow.width + 7 / scale, fill: false})
+      f.restore()
+    }
+    const show = selected && (!action() || adjust || slide)
+    const t = spring(reveal, show ? 1 : 0, 25, 0.73)
+    if (show) gripMark = selected
+    else if (t <= 0.003) gripMark = null
+    if (gripMark && t > 0.003) {
+      const b = bounds(markBounds(gripMark))
+      const dots = grips(gripMark, b, screen)
+      paintGrips(gripMark, b, dots, t, ready && mouse, adjust)
+      if (show && !adjust) {
+        const l = Math.max(b.x, rect.left),
+          r = Math.min(b.x + b.w, rect.right)
+        const top = Math.max(b.y, rect.top),
+          bottom = Math.min(b.y + b.h, rect.bottom)
+        trashPos = null
+        if (l <= r && top <= bottom) {
+          trashPos = deleteSpot(l, r, top, bottom, rect, obstructed, sizeBadge)
+        }
+      }
+    }
+    const visible = show && !adjust && !slide && trashPos
+    const k = spring(liftTrash, visible ? 1 : 0, 24, 0.76)
+    trash.hidden = !trashPos || k < 0.01
+    if (!trash.hidden) {
+      trash.style.pointerEvents = visible ? 'auto' : 'none'
+      trash.style.opacity = clamp(k)
+      trash.style.transform = `translate3d(${trashPos.x - 14}px,${trashPos.y - 14 + 5 * (1 - k)}px,0) scale(${0.6 + 0.4 * k})`
+    } else if (!show) trashPos = null
+  }
+  function seamFX() {
+    const t = spring(magnet, pen?.approach ? 1 : 0, 28, 0.76)
+    if (!pen || t < 0.01) return
+    const p = screen(pen.pts[0]),
+      seal = seams.get(pen)?.x ?? +!!pen.closed
+    f.save()
+    f.globalAlpha = 0.18 * clamp(t)
+    disk(p.x, p.y, (11 - 4 * seal) * t, pen.color)
+    f.globalAlpha = clamp(t)
+    disk(p.x, p.y, (4 + seal) * t, 'white')
+    disk(p.x, p.y, (2.6 + seal) * t, pen.color)
+    f.restore()
+  }
+  const returnTip = brushTip(dialog, signal, true)
+  function updateReturnTip() {
+    if (!returning || action() || !inside(mouse)) return returnTip.hide(false)
+    returnTip.show({clientX: origin.left + mouse.x, clientY: origin.top + mouse.y}, layer, brush)
+  }
+  let returning = false,
+    nativeCursor = 'default',
+    resuming = false
+  function setNativeCursor(style) {
+    if (!returning) return
+    const next = style && style !== 'auto' && style !== 'none' ? style : 'default'
+    if (nativeCursor !== next) {
+      nativeCursor = next
+      wake()
+    }
+  }
+  function readCursor() {
+    if (shot.target.matches('iframe.site')) {
+      if (inside(mouse)) requestFrameCursor(shot.target, origin.left + mouse.x, origin.top + mouse.y)
+    } else setNativeCursor(getComputedStyle(shot.target).cursor)
+  }
   function nib() {
     const w = spring(
       tip,
       Number(
         inside(mouse) &&
-          !boxTool &&
+          (!returning || pen) &&
           !palette.current &&
           !space &&
           !slide &&
@@ -778,13 +986,16 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
           !pen?.rectTool &&
           !tail.busy &&
           !tail.hovered &&
+          !hoverInk &&
+          (pen || !editHit(mouse, hoverInk)) &&
           !pan
       ),
       38,
       0.72
     )
+    if (resuming && (w >= cursorThreshold || hoverInk || action() || !inside(mouse))) resuming = false
     if (w < 0.02) return
-    const p = mouse
+    const p = pen?.approach ? between(mouse, screen(pen.pts[0]), seams.get(pen)?.x ?? +!!pen.closed) : mouse
     f.save()
     f.globalAlpha = clamp(w)
     if (pen) {
@@ -804,6 +1015,13 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
       disk(p.x, p.y, Math.max(2, brush.width * 0.55) * w, brush.color)
     }
     f.restore()
+  }
+  function animateInk(map, m, target, speed) {
+    const value = map.get(m)
+    if (!value) return
+    spring(value, target, speed, 0.84)
+    if (value.x === target && !value.v) map.delete(m)
+    renderInk()
   }
   function loop(now) {
     f.clearRect(0, 0, origin.width, origin.height)
@@ -829,22 +1047,32 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
         f.globalAlpha = 1
       }
     }
-    let repaint = false
-    for (const m of page.marks)
+    for (const m of page.marks) {
       if (m.ease) {
-        repaint = true
         spring(m.ease, m.amount, m.amount ? 25 : 42, 0.8)
         if (m.ease.x === m.amount && m.ease.v === 0) {
           delete m.ease
           if (!m.amount) delete m.form
         }
+        renderInk()
       }
-    if (repaint) renderInk()
-    toolbar.draw(boxTool)
+      animateInk(seams, m, +!!m.closed, 32)
+      animateInk(washes, m, +!!m.fill, 21)
+    }
+    if (pen) animateInk(seams, pen, +!!pen.closed, 32)
+    if (disappearance) {
+      const target = +!!disappearance.restore
+      spring(disappearance.amount, target, 26, 0.82)
+      if (disappearance.amount.x === target && !disappearance.amount.v) disappearance = null
+      renderInk()
+    }
+    toolbar.draw()
     frameFX()
+    selectionFX()
     holdFX()
-    tail.draw(mouse, !action(), now)
+    tail.draw(mouse, !action() && !returning, now)
     if (inkDirty && !main.inert) paint()
+    seamFX()
     nib()
     palette.paintSettings()
     let title = ''
@@ -858,18 +1086,23 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
     layer.style.cursor = cursor()
   }
   function cursor() {
+    if (returning && !action()) return tip.x < cursorThreshold ? nativeCursor : 'none'
+    if (resuming) return nativeCursor
     if (palette.current) return 'default'
     if (adjust || tail.dragging || pan) return 'grabbing'
     if (tail.hovered) return 'pointer'
     if (space) return 'grab'
-    const edge = !pen && nearBox(mouse)?.edge
+    const edge = !pen && editHit(mouse, hoverInk)?.edge
+    if (edge === 'start' || edge === 'end') return 'crosshair'
     if (edge) return edge === 'move' ? edge : edge + '-resize'
-    return boxTool ? 'crosshair' : 'none'
+    if (!pen && hoverInk) return 'pointer'
+    return 'none'
   }
   function move(e, now = performance.now()) {
     if (pointerId != null && e.pointerId !== pointerId) return
     const p = local(e)
     mouse = p
+    if (returning) updateReturnTip()
     if (palette.current?.held) palette.dragMix(p)
     else if (adjust) adjustFrame(p)
     else if (pan) {
@@ -880,7 +1113,8 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
       for (const q of e.getCoalescedEvents?.() || []) trace(local(q), now)
       trace(p, now)
     } else if (tail.dragging) tail.dragPull(p)
-    else if (!action()) followMark(p)
+    else if (!action() && !returning) followMark(p)
+    else if (returning && shot.target.matches('iframe.site')) readCursor()
     wake()
   }
   function down(e, forwarded = false, now = performance.now()) {
@@ -893,7 +1127,7 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
     }
     const hit = !forwarded && e.button === 0 && !space && tail.hit(mouse)
     const h = hit && (!crops.list.length || hit.mark === cropAt(crops.list, toDoc(mouse), scale)) && hit
-    const edge = nearBox(mouse)
+    const edge = selected && editHit(mouse)
     pointerId = e.pointerId
     middle = e.button === 1
     if (forwarded) dialog.classList.add('first-stroke')
@@ -902,7 +1136,8 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
     else if (middle || space) {
       pan = mouse
       main.classList.add('pan')
-    } else if (h && h.mark?.crop && (crops.added(h.mark) || (crops.list.length > 1 && (e.shiftKey || crops.picking)))) {
+    } else if (edge && edge.edge !== 'move') beginAdjust(edge, mouse)
+    else if (h && h.mark?.crop && (crops.added(h.mark) || (crops.list.length > 1 && (e.shiftKey || crops.picking)))) {
       if (crops.added(h.mark)) say('这张截图已加入对话')
       else {
         crops.toggle(h.mark)
@@ -936,7 +1171,13 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
     finish()
   }
   function escape() {
-    if (!action()) return false
+    if (!action()) {
+      if (!selected) return false
+      selectMark(null)
+      controls()
+      wake()
+      return true
+    }
     if (palette.current) palette.finishMix(true)
     if (adjust) finishAdjust(true)
     if (slide) slide = null
@@ -950,6 +1191,7 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
   layer.onpointerleave = () => {
     if (!action()) {
       mouse = {x: -300, y: -300}
+      returnTip.hide(true)
       hoveredCrop = null
       wake()
     }
@@ -962,7 +1204,7 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
   dialog.addEventListener(
     'pointerdown',
     (e) => {
-      if (!palette.current || palette.mixBox.contains(e.target)) return
+      if (!palette.current || palette.mixBox.contains(e.target) || swatch.contains(e.target)) return
       e.preventDefault()
       e.stopPropagation()
       palette.finishMix()
@@ -974,7 +1216,7 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
     'blur',
     () => {
       space = false
-      escape()
+      if (action()) escape()
       main.classList.remove('pan')
     },
     {signal}
@@ -995,18 +1237,38 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
   }
   if (!initial) hint()
   layout()
-  selectBoxTool(false)
-  if (initial) mouse = local(initial)
+  controls()
+  if (initial) {
+    mouse = local(initial)
+    snap(tip, 1)
+  }
   return {
     undo,
     redo,
     drawing: action,
+    zoom,
+    hasChanges: () => page.marks.length > 0,
+    finishInk: () => paint(true),
+    changes() {
+      const crop = cropBox()
+      return {ink: page.marks.some((m) => !m.crop), region: cropRegion(crop), number: crops.list.indexOf(crop) + 1}
+    },
+    nativeCursor: setNativeCursor,
+    option(value) {
+      if (returning === value) return
+      returning = value
+      updateReturnTip()
+      resuming = !value && tip.x < cursorThreshold
+      if (value) readCursor()
+      wake()
+    },
     pan(value) {
       space = value
       main.classList.toggle('pan', space || !!pan)
       wake()
     },
     sample,
+    deleteSelected,
     escape,
     fly(parent, editor) {
       tail.fly(parent, editor, origin)
@@ -1031,7 +1293,7 @@ export function drawing({shot, layer, main, bar, choice, signal, historyChanged,
       return crops.pending.length
     },
     lock(value) {
-      mode.inert = palette.mixBox.inert = value
+      trash.inert = mode.inert = palette.mixBox.inert = value
       if (!value) {
         tail.resetFlight()
         renderInk()
