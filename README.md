@@ -4,7 +4,7 @@
   <a href="#安装">安装</a> · <a href="#功能演示">功能演示</a> · <a href="#支持的文件">支持的文件</a> · <a href="#安全与边界">安全与边界</a>
 </p>
 
-<sub>DEEPSEEK HARNESS PLUGIN · V0.1.34</sub>
+<sub>DEEPSEEK HARNESS PLUGIN · V0.1.35</sub>
 
 # DSH 文件预览
 
@@ -16,7 +16,7 @@
 
 <p><a href="./assets/readme/hero.webp"><img src="./assets/readme/hero.gif" alt="演示：依次查看图片、Markdown、代码、网页和 3D 模型。" width="100%"></a></p>
 
-<p><sub>v0.1.34 · DeepSeek Harness 0.3.0-rc.4 · <a href="./LICENSE">MIT License</a></sub></p>
+<p><sub>v0.1.35 · DeepSeek Harness 0.3.0-rc.4 · <a href="./LICENSE">MIT License</a></sub></p>
 
 <sub>INSTALL</sub>
 
@@ -25,24 +25,24 @@
 **01 · DSH 插件管理** — 在 DSH 的插件管理中安装 npm 包：
 
 ```text
-@yfwu2020/dsh-file-preview@0.1.34
+@yfwu2020/dsh-file-preview@0.1.35
 ```
 
 **02 · DSH 命令行** — 安装到指定的 profile：
 
 ```sh
-dsh plugin --profile <profile> add @yfwu2020/dsh-file-preview@0.1.34
+dsh plugin --profile <profile> add @yfwu2020/dsh-file-preview@0.1.35
 ```
 
 **03 · npm** — 直接通过 npm 安装：
 
 ```sh
-npm install @yfwu2020/dsh-file-preview@0.1.34
+npm install @yfwu2020/dsh-file-preview@0.1.35
 ```
 
 `npm install` 只装到当前项目，不会自动加入 DSH；在 DSH 中使用请用插件管理或 `dsh plugin`。
 
-离线安装：从 [v0.1.34 Release](https://github.com/yfwu2020/dsh-file-preview/releases/tag/v0.1.34) 下载 tgz，在 DSH 的本地插件安装入口选择。安装后把鼠标移到文件上按 <kbd>Space</kbd> 即可预览，也可以从新标签页选择「文件预览」。
+离线安装：从 [v0.1.35 Release](https://github.com/yfwu2020/dsh-file-preview/releases/tag/v0.1.35) 下载 tgz，在 DSH 的本地插件安装入口选择。安装后把鼠标移到文件上按 <kbd>Space</kbd> 即可预览，也可以从新标签页选择「文件预览」。
 
 <sub>DEMOS</sub>
 
@@ -142,4 +142,4 @@ npm install @yfwu2020/dsh-file-preview@0.1.34
 - [开发与验证](./docs/development.md)：Node.js 24 构建、测试、源码入口与发布注意事项。
 - [MIT License](./LICENSE)：开源许可与再使用说明。
 
-<p align="center"><sub>DSH 文件预览 · v0.1.34 · DeepSeek Harness 0.3.0-rc.4 · <a href="./LICENSE">MIT</a></sub></p>
+<p align="center"><sub>DSH 文件预览 · v0.1.35 · DeepSeek Harness 0.3.0-rc.4 · <a href="./LICENSE">MIT</a></sub></p>
