@@ -1,3 +1,4 @@
+import {correction} from './mark-recognize.js'
 import {make} from './content.js'
 import {button} from './mark-ui.js'
 import {markViewport} from './mark-viewport.js'
@@ -15,18 +16,31 @@ import {
   handleSpot as inkSpot
 } from './mark-ink.js'
 import {requestFrameCursor} from './mark-gestures.js'
-import {brushTip, cursorThreshold} from './mark-tip.js'
+import {brushTip} from './mark-tip.js'
 import {markToolbar} from './mark-toolbar.js'
 import {cropAt, cropRegion, cropSet} from './mark-crops.js'
 import {pullHandle} from './mark-pull.js'
 import {motion, S, snap} from './mark-motion.js'
 import {inkColors, mixer} from './mark-mixer.js'
 
-const prefs = {width: 4, color: inkColors[0], fill: false, smooth: true}
+const prefs = {width: 4, color: inkColors[0], fill: false, smooth: true, pause: 300}
 
+const colorKey = 'dsh-file-preview:brush-color'
+function rememberColor(color) {
+  if (prefs.color === color) return
+  prefs.color = color
+  try {
+    localStorage.setItem(colorKey, color)
+  } catch {}
+}
+const pauseKey = 'dsh-file-preview:recognition-pause'
 const boxKey = 'dsh-file-preview:box-mode'
 let preferCrop = false
 try {
+  const pause = Number(localStorage.getItem(pauseKey))
+  if (pause >= 150 && pause <= 700) prefs.pause = pause
+  const color = localStorage.getItem(colorKey)
+  if (inkColors.includes(color)) prefs.color = color
   preferCrop = localStorage.getItem(boxKey) === 'crop'
 } catch {}
 function rememberBox(crop) {
@@ -41,7 +55,21 @@ export function brushPreview() {
   return {color: prefs.color, width: prefs.width}
 }
 
-export function drawing({shot, layer, main, bar, item, draft, signal, historyChanged, add, say, initial}) {
+export function drawing({
+  shot,
+  layer,
+  main,
+  bar,
+  item,
+  draft,
+  signal,
+  historyChanged,
+  add,
+  say,
+  initial,
+  entry,
+  effect
+}) {
   const base = shot.canvas,
     dialog = main.closest('dialog')
   const page = {w: base.width, h: base.height, marks: [], steps: []}
@@ -102,13 +130,27 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
     add(mark?.crop ? [mark] : undefined)
   }
   const tail = pullHandle({fx, f, coarse, signal, thumb, handleSpot, add: send})
-  const palette = mixer(dialog, {...fx, f}, brush, {nearStroke, inside, renderInk, controls, history, onClose: hoverReset})
+  const palette = mixer(dialog, {...fx, f}, brush, {
+    nearStroke,
+    inside,
+    renderInk,
+    controls,
+    history,
+    onClose: hoverReset
+  })
   const swatch = button(bar, '颜色和粗细', null, () => {
     if (palette.current && !palette.current.held) return palette.finishMix()
+    showColors()
+  })
+  function showColors() {
     if (action()) return
     const r = swatch.getBoundingClientRect()
-    palette.beginMix({x: r.left + r.width / 2 - origin.left, y: r.top + r.height / 2 - origin.top})
-  })
+    return palette.beginMix(
+      {x: r.left + r.width / 2 - origin.left, y: r.top + r.height / 2 - origin.top},
+      false,
+      swatch
+    )
+  }
   swatch.className = 'swatch'
   swatch.setAttribute('aria-controls', palette.mixBox.id)
   const weight = make('small')
@@ -117,10 +159,12 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
     if (action()) return
     prefs.smooth = brush.smooth = !brush.smooth
     smooth.setAttribute('aria-pressed', brush.smooth)
+    delay.disabled = !brush.smooth
     wake()
   })
   smooth.setAttribute('aria-pressed', brush.smooth)
-  smooth.setAttribute('aria-description', '收笔前停顿时平滑手绘曲线，不影响箭头和形状识别')
+  smooth.setAttribute('aria-label', '智能识别与自动平滑')
+  smooth.setAttribute('aria-description', '收笔前停顿识别图形，按 Esc 保留手绘。关闭后仍可停笔画箭头')
   const washes = new WeakMap(),
     seams = new WeakMap()
   const fill = button(bar, '填充', 'fill', () => {
@@ -152,6 +196,59 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
   bar.append(selection, make('i'))
   const undo = button(bar, '撤销', 'undo', () => moveHistory(page.steps, future))
   const redo = button(bar, '重做', 'redo', () => moveHistory(future, page.steps))
+  const restore = item('恢复手绘', 'pen', () => {
+    const m = selected || page.marks.at(-1)
+    if (action() || !m?.form || m.crop) return
+    history()
+    const from = m.ease?.x ?? m.amount
+    m.amount = 1 - m.amount
+    m.manual = !m.amount
+    m.ease = {x: from, v: 0, from, start: performance.now()}
+    if (m.form.type === 'rect') m.box = m.amount ? m.form.box : undefined
+    refresh(selected)
+  })
+  const pause = make('label', 'pause'),
+    delay = make('input'),
+    duration = make('output')
+  delay.type = 'range'
+  delay.min = 150
+  delay.max = 700
+  delay.step = 10
+  delay.value = brush.pause
+  delay.disabled = !brush.smooth
+  delay.setAttribute('aria-label', '识别停顿时间')
+  function displayDelay() {
+    duration.textContent = brush.pause + ' ms'
+    delay.setAttribute('aria-valuetext', duration.textContent)
+  }
+  displayDelay()
+  delay.oninput = () => {
+    prefs.pause = brush.pause = Number(delay.value)
+    displayDelay()
+  }
+  delay.onchange = () => {
+    try {
+      localStorage.setItem(pauseKey, brush.pause)
+    } catch {}
+  }
+  // Keep focus in the underlying live preview, as for the width slider.
+  function dragDelay(e) {
+    const r = delay.getBoundingClientRect()
+    delay.value = 150 + Math.round(clamp((e.clientX - r.left - 6) / Math.max(1, r.width - 12)) * 55) * 10
+    delay.oninput()
+  }
+  delay.onpointerdown = (e) => {
+    if (delay.disabled || e.button !== 0) return
+    e.preventDefault()
+    delay.setPointerCapture(e.pointerId)
+    dragDelay(e)
+  }
+  delay.onpointermove = (e) => {
+    if (delay.hasPointerCapture(e.pointerId)) dragDelay(e)
+  }
+  delay.onlostpointercapture = delay.onchange
+  pause.append('停顿', delay, duration)
+  restore.before(pause)
   const clear = item('清空标记', 'clear', () => {
     if (action()) return
     history()
@@ -257,8 +354,15 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
   function controls() {
     undo.disabled = !page.steps.length
     redo.disabled = !future.length
-    historyChanged(undo.disabled, redo.disabled, !page.marks.length)
     clear.disabled = !page.marks.length
+    const candidate = selected || page.marks.at(-1)
+    restore.hidden =
+      !candidate?.form || candidate.crop || candidate.form.type === 'arrow' || (!candidate.amount && !candidate.manual)
+    if (!restore.hidden) {
+      const label = candidate.amount ? '恢复手绘' : '应用识别'
+      restore.querySelector('span').textContent = restore.title = label
+      restore.setAttribute('aria-label', label)
+    }
     swatch.setAttribute('aria-expanded', !!palette.current)
     swatch.style.setProperty('--paint', brush.color)
     weight.textContent = brush.width + ' px'
@@ -268,7 +372,14 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
     crops.sync(page.marks)
     if (!crops.list.includes(hoveredCrop)) hoveredCrop = null
     if (!action()) updateHover(mouse)
-    batch.hidden = draft || crops.list.length < 2
+    historyChanged(
+      undo.disabled,
+      redo.disabled,
+      !page.marks.length,
+      !!crops.list.length,
+      !!crops.list.length && !crops.pending.length
+    )
+    batch.hidden = crops.list.length < 2
     batch.disabled = !crops.pending.length
     const label = crops.picking ? '加入所选' : crops.pending.length < crops.list.length ? '加入剩余' : '全部加入'
     batch.textContent = label + ' ' + crops.batch.length
@@ -277,7 +388,10 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
     const crop = cropBox()?.box
     remove.hidden = selection.hidden = !crop
     measure.textContent = crop ? Math.round(crop.w) + ' × ' + Math.round(crop.h) : ''
-    if (!palette.current) Object.assign(prefs, {width: brush.width, color: brush.color, fill: brush.fill})
+    if (!palette.current) {
+      rememberColor(brush.color)
+      Object.assign(prefs, {width: brush.width, fill: brush.fill})
+    }
   }
   function snapshot() {
     // Point arrays and box bounds are replaced, never edited in place.
@@ -345,19 +459,26 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
       stroke(g, m)
       g.restore()
     }
-    if (pen && (pen.began || pen.rectTool || (!tapTarget && !priorSelection)))
+    if (pen && (pen.began || pen.rectTool || (!pen.entry && !tapTarget && !priorSelection)))
       stroke(g, pen, shape.x, pen.rectTool ? blend.x : 0, seams.get(pen)?.x)
     inkDirty = false
   }
   function obstructed(p) {
     if (trashPos && dist(p, trashPos) < 34) return true
     if (selected && grips(selected, bounds(markBounds(selected)), screen).some((q) => dist(q, p) < 25)) return true
-    if (chosen && dockPos && p.x > dockPos.x - 18 && p.x < dockPos.x + 164 && p.y > dockPos.y - 18 && p.y < dockPos.y + 54)
+    if (
+      chosen &&
+      dockPos &&
+      p.x > dockPos.x - 18 &&
+      p.x < dockPos.x + 164 &&
+      p.y > dockPos.y - 18 &&
+      p.y < dockPos.y + 54
+    )
       return true
     return toolbar.contains(p)
   }
   function handleSpot() {
-    if (draft || !page.marks.length) return
+    if (!page.marks.length) return
     if (crops.list.length) return hoveredCrop && frameSpot(hoveredCrop)
     if (spotCache?.view !== view) {
       const hit = inside(mouse) && nearestInk(page.marks, toDoc(mouse), scale)
@@ -367,7 +488,8 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
           : inkSpot(base, page.marks, view, rect, screen, scale, hit, obstructed)
       spotCache = {view, result}
     }
-    return spotCache.result
+    const spot = spotCache.result
+    return draft && spot ? {...spot, checked: true} : spot
   }
   // Keep a clear path from the ink to the button. Moving towards the
   // button must not push it further along the line.
@@ -384,7 +506,7 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
       updateHover(p)
       return
     }
-    if (draft || !page.marks.length || !inside(p) || tail.hit(p)) return
+    if (!page.marks.length || !inside(p) || tail.hit(p)) return
     const hit = nearestInk(page.marks, toDoc(p), scale)
     if (!hit) return
     const old = spotCache?.view === view && spotCache.result
@@ -529,7 +651,7 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
         m.width = clamp(adjust.source.width + growth, 1 / scale, 32 / scale)
       }
     }
-    if (m.box) placeBox(m, {x, y, w, h})
+    if (m.box && !m.form) placeBox(m, {x, y, w, h})
     else adjustInk(m, adjust.source, b, {x, y, w, h})
     renderInk()
     wake()
@@ -784,7 +906,10 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
       wake()
       return
     }
-    if (dist(p, m.start) > 4) m.began = true
+    if (!m.began && dist(p, m.start) > 4) {
+      m.began = true
+      entry?.stop()
+    }
     // Once a straight stroke snaps, keep the original anchor. Only this
     // gesture becomes an arrow, even if the pointer reverses direction.
     if (m.form?.type === 'arrow') {
@@ -795,10 +920,10 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
       return
     }
     if (dist(q, m.pts.at(-1)) * scale < 0.65) return
-    if (m.form && dist(p, m.from) < 6) return
+    if (m.form && !m.resuming && dist(p, m.from) < 7) return
     if (m.form) {
       // Keep the unaltered samples. Resume the same stroke with no jump.
-      m.form.pts.push(q)
+      if (!m.form.closed) m.form.pts.push(q)
       m.resuming = true
     }
     if (dist(p, m.from) > 2.4) {
@@ -833,19 +958,12 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
       history()
       if (pen.form && !pen.resuming) {
         pen.amount = 1
-        pen.ease = springCopy(shape)
+        pen.ease = {...springCopy(shape), start: pen.snappedAt, from: 0}
       } else if (pen.form && shape.x > 0.01) {
         pen.amount = 0
         pen.ease = springCopy(shape)
       } else delete pen.form
-      if (pen.amount && pen.form?.type === 'rect') {
-        delete pen.closed
-        seams.delete(pen)
-        placeBox(pen, pen.form.box)
-        delete pen.form
-        delete pen.amount
-        delete pen.ease
-      }
+      if (pen.amount && pen.form?.type === 'rect') pen.box = pen.form.box
       if (pen.rectTool) rememberBox(!!pen.crop)
       if (pen.crop) lastCrop = pen
       page.marks.push(pen)
@@ -865,12 +983,23 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
   function checkHold(now) {
     if (!pen || pen.rectTool) return
     if (!pen.began && now - pen.created >= 260) {
+      entry?.stop()
       arm(pen)
       renderInk()
-    } else if (!pen.checked && now - pen.still >= 300 && !pen.resuming) {
+    } else if (
+      pen.began &&
+      !pen.keep &&
+      !pen.checked &&
+      now - pen.still >= (brush.smooth ? brush.pause : 300) &&
+      !pen.resuming
+    ) {
       pen.form = infer(pen.pts, scale, brush.smooth)
       pen.checked = true
-      if (pen.form) snap(flash, 1)
+      if (!brush.smooth && pen.form?.type !== 'arrow') delete pen.form
+      if (pen.form) {
+        if (pen.form.type !== 'arrow') pen.snappedAt = now
+        snap(flash, 1)
+      }
     }
   }
   function thumb(mark) {
@@ -952,11 +1081,15 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
     disk(p.x, p.y, (2.6 + seal) * t, pen.color)
     f.restore()
   }
-  const returnTip = brushTip(dialog, signal, true)
+  const returnTip = brushTip(dialog, signal, true, effect)
+  let departing = false
+  signal.addEventListener('abort', () => rememberColor(brush.color), {once: true})
   function updateReturnTip() {
-    if (!returning || action() || !inside(mouse)) return returnTip.hide(false)
+    if (departing) return
+    if (!returning || action() || !inside(mouse)) return returnTip.hide()
     returnTip.show({clientX: origin.left + mouse.x, clientY: origin.top + mouse.y}, layer, brush)
   }
+  const cursorThreshold = 0.45
   let returning = false,
     nativeCursor = 'default',
     resuming = false
@@ -994,16 +1127,16 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
       0.72
     )
     if (resuming && (w >= cursorThreshold || hoverInk || action() || !inside(mouse))) resuming = false
-    if (w < 0.02) return
+    if (w < 0.02 || entry?.active || returnTip.animated || departing) return
     const p = pen?.approach ? between(mouse, screen(pen.pts[0]), seams.get(pen)?.x ?? +!!pen.closed) : mouse
     f.save()
     f.globalAlpha = clamp(w)
     if (pen) {
       disk(p.x, p.y, Math.max(1.8, brush.width * 0.5), brush.color)
       const dt = performance.now() - pen.still
-      if (!pen.form && pen.pts.length > 3 && dt > 100 && dt < 305) {
+      if (brush.smooth && !pen.keep && !pen.form && pen.pts.length > 3 && dt > 100 && dt < brush.pause) {
         f.beginPath()
-        f.arc(p.x, p.y, 8, -Math.PI * 0.5, Math.PI * ((2 * (dt - 100)) / 205 - 0.5))
+        f.arc(p.x, p.y, 8, -Math.PI * 0.5, Math.PI * ((2 * (dt - 100)) / (brush.pause - 100) - 0.5))
         f.lineWidth = 1.6
         f.strokeStyle = brush.color
         f.stroke()
@@ -1023,19 +1156,29 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
     if (value.x === target && !value.v) map.delete(m)
     renderInk()
   }
+  function morph(value, start, now, from = 0, to = 1) {
+    const t = fx.media.matches ? 1 : correction(now - start)
+    snap(value, from + (to - from) * t)
+    if (t !== 1) again()
+    return value.x
+  }
   function loop(now) {
     f.clearRect(0, 0, origin.width, origin.height)
     checkHold(now)
     if (pen && !pen.rectTool) {
       const prev = shape.x
-      const t = spring(shape, pen.form && !pen.resuming ? 1 : 0, pen.resuming ? 42 : 25, 0.78)
+      const t =
+        pen.form && pen.snappedAt != null && !pen.resuming
+          ? morph(shape, pen.snappedAt, now)
+          : spring(shape, pen.form && !pen.resuming ? 1 : 0, pen.resuming ? 42 : 25, 0.78)
       if (pen.resuming && t < 0.001) {
         delete pen.form
+        delete pen.snappedAt
         pen.resuming = false
         snap(shape, 0)
       }
       if (prev !== t) renderInk()
-      if (!pen.checked) again()
+      if (!pen.checked && !pen.keep) again()
       const pulse = spring(flash, 0, 16, 0.82)
       if (pulse > 0.02) {
         f.beginPath()
@@ -1049,10 +1192,11 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
     }
     for (const m of page.marks) {
       if (m.ease) {
-        spring(m.ease, m.amount, m.amount ? 25 : 42, 0.8)
+        if (m.ease.start != null) morph(m.ease, m.ease.start, now, m.ease.from, m.amount)
+        else spring(m.ease, m.amount, m.amount ? 25 : 42, 0.8)
         if (m.ease.x === m.amount && m.ease.v === 0) {
           delete m.ease
-          if (!m.amount) delete m.form
+          if (!m.amount && !m.manual) delete m.form
         }
         renderInk()
       }
@@ -1080,12 +1224,14 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
       if (hoveredCrop && crops.added(hoveredCrop)) title = '这张截图已加入对话'
       else if (crops.picking) title = '点击切换选择，再点「加入所选」'
       else if (crops.list.length > 1) title = '点击加入此截图，Shift 点击多选'
+      else if (draft && !crops.list.length) title = '点击保存到草稿，替换当前图片'
       else title = '点击加入对话，拖出预览，拉回取消'
     }
     if (layer.title !== title) layer.title = title
     layer.style.cursor = cursor()
   }
   function cursor() {
+    if (departing || returnTip.animated) return 'none'
     if (returning && !action()) return tip.x < cursorThreshold ? nativeCursor : 'none'
     if (resuming) return nativeCursor
     if (palette.current) return 'default'
@@ -1102,6 +1248,7 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
     if (pointerId != null && e.pointerId !== pointerId) return
     const p = local(e)
     mouse = p
+    if (entry?.active) entry.move(e)
     if (returning) updateReturnTip()
     if (palette.current?.held) palette.dragMix(p)
     else if (adjust) adjustFrame(p)
@@ -1114,7 +1261,7 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
       trace(p, now)
     } else if (tail.dragging) tail.dragPull(p)
     else if (!action() && !returning) followMark(p)
-    else if (returning && shot.target.matches('iframe.site')) readCursor()
+    else if (returning && !returnTip.animated && shot.target.matches('iframe.site')) readCursor()
     wake()
   }
   function down(e, forwarded = false, now = performance.now()) {
@@ -1122,6 +1269,7 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
     layout()
     mouse = local(e)
     if (!forwarded) {
+      entry?.stop()
       e.preventDefault()
       layer.setPointerCapture(e.pointerId)
     }
@@ -1191,7 +1339,8 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
   layer.onpointerleave = () => {
     if (!action()) {
       mouse = {x: -300, y: -300}
-      returnTip.hide(true)
+      entry?.stop()
+      returnTip.hide()
       hoveredCrop = null
       wake()
     }
@@ -1245,21 +1394,36 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
   return {
     undo,
     redo,
+    colors: {button: swatch, panel: palette.mixBox, show: showColors, close: () => palette.finishMix()},
     drawing: action,
     zoom,
     hasChanges: () => page.marks.length > 0,
-    finishInk: () => paint(true),
-    changes() {
-      const crop = cropBox()
-      return {ink: page.marks.some((m) => !m.crop), region: cropRegion(crop), number: crops.list.indexOf(crop) + 1}
+    withdraw: toolbar.withdraw,
+    resume: toolbar.resume,
+    wake,
+    depart(point, done) {
+      entry?.stop()
+      if (palette.current) palette.finishMix()
+      toolbar.withdraw()
+      departing = true
+      dialog.classList.add('departing')
+      wake()
+      return returnTip.take(dialog, point, brush, signal, () => {
+        departing = false
+        dialog.classList.remove('departing')
+        if (signal.aborted) return
+        wake()
+        done()
+      })
     },
     nativeCursor: setNativeCursor,
     option(value) {
       if (returning === value) return
+      if (value) entry?.stop()
       returning = value
       updateReturnTip()
-      resuming = !value && tip.x < cursorThreshold
-      if (value) readCursor()
+      resuming = !value && fx.media.matches && tip.x < cursorThreshold
+      if (value && !returnTip.animated) readCursor()
       wake()
     },
     pan(value) {
@@ -1270,6 +1434,13 @@ export function drawing({shot, layer, main, bar, item, draft, signal, historyCha
     sample,
     deleteSelected,
     escape,
+    keepDrawing() {
+      if (!pen?.began || pen.rectTool || pen.form?.type === 'arrow' || pen.keep) return false
+      pen.keep = true
+      if (pen.form) pen.resuming = true
+      wake()
+      return true
+    },
     fly(parent, editor) {
       tail.fly(parent, editor, origin)
     },

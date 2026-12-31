@@ -33,8 +33,9 @@ export function cropSet() {
   const ids = new WeakMap()
   let next = 0
   function id(m) {
-    if (!ids.has(m.pts)) ids.set(m.pts, ++next)
-    return ids.get(m.pts)
+    const points = m.amount ? m.form.pts : m.pts
+    if (!ids.has(points)) ids.set(points, ++next)
+    return ids.get(points)
   }
   const versions = new Map()
   function sync(marks) {
@@ -50,16 +51,17 @@ export function cropSet() {
   }
   const extents = new WeakMap()
   function intersects(m, b) {
-    let r = extents.get(m.pts)
+    const points = m.amount ? m.form.pts : m.pts
+    let r = extents.get(points)
     if (!r) {
       r = {l: Infinity, t: Infinity, r: -Infinity, b: -Infinity}
-      for (const p of m.amount ? m.form.pts : m.pts) {
+      for (const p of points) {
         r.l = Math.min(r.l, p.x)
         r.r = Math.max(r.r, p.x)
         r.t = Math.min(r.t, p.y)
         r.b = Math.max(r.b, p.y)
       }
-      extents.set(m.pts, r)
+      extents.set(points, r)
     }
     const d = m.width * (m.form?.type === 'arrow' ? 5 : 0.5)
     return r.r + d >= b.x && r.l - d <= b.x + b.w && r.b + d >= b.y && r.t - d <= b.y + b.h

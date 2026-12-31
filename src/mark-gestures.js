@@ -16,13 +16,12 @@ export function bindMarkGestures(surface,mark,start,signal,tip,preview){
   // Option is a reversible preview. Don't capture a page or steal focus
   // until a pointer press starts the editor.
   let point,node,frame,requested=false
-  function hide(immediate){
-    const release=frame&&requested&&modes.get(frame)
-    tip.hide(immediate,point,node,release?()=>release('cursor-off'):null)
+  function hide(){
+    tip.hide()
     requested=false
   }
   function leave(){
-    hide(true)
+    hide()
     point=node=frame=null
   }
   function hover(e){
@@ -30,7 +29,7 @@ export function bindMarkGestures(surface,mark,start,signal,tip,preview){
     if(finishing.has(mark)||!point||!e.altKey||e.shiftKey||e.ctrlKey||e.metaKey||e.buttons||
       mark.getAttribute('aria-disabled')!=='false')return hide()
     const brush=preview()
-    if(!brush)return hide(true)
+    if(!brush)return hide()
     if(frame&&e.type==='keydown'){
       requested=true
       if(!e.repeat)modes.get(frame)?.('cursor-on')
@@ -149,8 +148,9 @@ export function optionRelay(win,send){
     if(!editing&&pointer===undefined&&point&&(type==='pointermove'||type==='keydown'||type==='keyup')){
       const altKey=!finishing&&e.altKey&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.buttons
       if(masked)hideCursor(point.target)
-      if(entered||altKey||showing)send({type:'tip',clientX:point.clientX,clientY:point.clientY,altKey})
+      // The same-origin relay can synchronously ask us to mask the cursor.
       if(altKey)showing=true
+      if(entered||showing)send({type:'tip',clientX:point.clientX,clientY:point.clientY,altKey})
     }
     if(type==='contextmenu'){
       // The browser can dispatch this before the parent acknowledges entry.

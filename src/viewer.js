@@ -85,11 +85,21 @@ function highlight(i){
  $('position').append(label)
  const motion=originMotion(modal,origin,files[initial].id,reduceMotion,dispose)
  const tip=$('exitTip'),defaultTip=tip.textContent
- function saveDraft(index,file,region){
+ function appendCrop(index,file){
+   if(signal.aborted||index!==active)throw Error('预览已切换')
+   const {editor,updated}=draft.append(index,file)
+   if(updated){
+     files.push(updated)
+     appendCell(updated,files.length-1)
+     label.data=(active+1)+' / '+files.length
+   }
+   return editor
+ }
+ function saveDraft(index,file){
    if(signal.aborted||index!==active)throw Error('预览已切换')
    const hero=stage.querySelector('.current img.hero')
-   const updated=draft(index,file)
-   if(hero&&!region)Object.assign(files[index],updated)
+   const updated=draft.replace(index,file)
+   if(hero)Object.assign(files[index],updated)
    else files[index]=updated
    const mini=thumb(updated,read),cell=cells[index]
    observer.unobserve(cell.firstChild)
@@ -98,7 +108,7 @@ function highlight(i){
    mini.load()
    cell.setAttribute('aria-label',updated.name)
    $('name').textContent=$('download').download=updated.name
-   if(hero&&!region){
+   if(hero){
      hero.alt=updated.name
      hero.src=updated.draftUrl
    }else{
@@ -109,7 +119,7 @@ function highlight(i){
  }
  const mark=markButton(root.querySelector('.tools'),()=>{
    motion.settle()
-   return {ctx,id,save:draft&&saveDraft.bind(null,active),name:files[active].name,
+   return {ctx,id,save:draft&&saveDraft.bind(null,active),appendCrop:draft&&appendCrop.bind(null,active),name:files[active].name,
      container:stage.querySelector('.current'),signal,modal}
  },stage,signal)
  $('openSide').after(mark)
@@ -349,16 +359,19 @@ viewer.addEventListener('wheel',e=>{
      next.focus({preventScroll:true})
    }else{resetWheel();select(active+(key==='ArrowDown'?1:-1),true)}
  },{capture:true,signal})
- function buildRail(){
- cells=files.map((f,i)=>{
+ function appendCell(f,i){
    const cell=make('button','thumb'),mini=thumb(f,read)
    cell.setAttribute('aria-label',f.name)
    cell.onclick=()=>{resetWheel();select(i)}
    cell.append(mini);rail.append(cell)
    if(mini.load)observer.observe(mini)
-   return cell
- })
- bodies=cells.map(cell=>({style:cell.firstChild.style,state:[0,0,0],velocity:[0,0,0]}))
+   cells.push(cell)
+   bodies.push({style:mini.style,state:[0,0,0],velocity:[0,0,0]})
+ }
+ function buildRail(){
+   cells=[]
+   bodies=[]
+   files.forEach(appendCell)
  }
  const older=$('older')
  const more=()=>!draft&&ctx.get('sessions').binding(id)?.eventSource.getSnapshot().hasMore

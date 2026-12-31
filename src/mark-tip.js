@@ -1,145 +1,149 @@
-import {springLoop, S, snap} from './mark-motion.js'
-import {clamp} from './mark-ink.js'
+import {liquidEngine} from './mark-liquid.js'
+import {draw, rememberEffect} from './mark-effect-prefs.js'
 
-// Only the dot can fade. Let it become visible at the native hotspot
-// before hiding the system cursor, then reverse that order on release.
-export const cursorThreshold = 0.45
+// Keep the native cursor hidden until the last particle has dispersed.
+// The same canvas and clock survive the handoff to the editor.
+export function brushTip(surface, signal, returning = false, paired) {
+  const media = matchMedia('(prefers-reduced-motion:reduce)')
+  let tip
+  function show(point, node, brush, relay) {
+    if (tip && tip.color !== brush.color) hide()
+    if (!tip) {
+      const id = returning && paired !== undefined ? paired : draw()
+      tip = makeTip(surface, brush, id, returning, relay, !media.matches && id !== null)
+    }
+    tip.move(point, node)
+  }
+  function hide() {
+    tip?.remove()
+    tip = null
+  }
+  signal.addEventListener('abort', hide, {once: true})
+  function take(dialog, point, brush, owner, done) {
+    if (!tip || tip.color !== brush.color) show(point, null, brush)
+    const current = tip
+    tip = null
+    if (!returning) rememberEffect(current.id)
+    return current.play(dialog, point, owner, done)
+  }
+  return {
+    show,
+    hide,
+    take,
+    get animated() {
+      return !!tip?.animated
+    }
+  }
+}
 
-export function brushTip(surface, signal, returning = false) {
-  const size = S(0)
-  const {spring, wake, media} = springLoop(draw, signal)
-  let dot,
-    showing = false,
-    cursor,
-    target,
-    maskFrame,
-    masked = false,
-    restore
+function makeTip(surface, brush, id, out, relay, animated) {
+  const dot = document.createElement('span')
+  dot.dataset.markTip = ''
+  dot.setAttribute('aria-hidden', 'true')
+  dot.style.cssText =
+    'position:fixed;pointer-events:none;z-index:2147483600;transform:translate(-50%,-50%);display:block'
+  const size = Math.max(4, brush.width * 1.1)
+  let engine, renderer, raf, mask, target
+  if (animated) {
+    dot.dataset.effect = String(id)
+    dot.style.width = dot.style.height = '50px'
+    const canvas = document.createElement('canvas')
+    canvas.className = 'tiny'
+    canvas.style.cssText = 'display:block;width:50px;height:50px;max-width:none'
+    if (['#ffffff', '#ffda39', '#242629'].includes(brush.color)) canvas.style.filter = 'drop-shadow(0 0 1px #7779)'
+    dot.append(canvas)
+    engine = liquidEngine(brush)
+    renderer = new engine.Fluid(canvas, 100)
+  } else {
+    dot.style.cssText +=
+      ';box-sizing:content-box;width:' +
+      size +
+      'px;height:' +
+      size +
+      'px;border-radius:50%;background:' +
+      brush.color +
+      ';border:1.5px solid white;box-shadow:0 1px 4px #0003'
+    if (out) dot.style.translate = '9px -8px'
+  }
+  ;(surface.closest('dialog') || document.body).append(dot)
+  const start = performance.now()
+  function idle(now) {
+    renderer.render(engine.idle(id, Math.max(0, now - start), true, out))
+    raf = requestAnimationFrame(idle)
+  }
+  if (animated) idle(start)
+  if (!out) relay?.('cursor-mask')
   function move(point, node) {
     dot.style.left = point.clientX + 'px'
     dot.style.top = point.clientY + 'px'
-    if (target === node) return
-    cursor?.cancel()
-    cursor = null
+    if (out || target === node) return
+    mask?.cancel()
     target = node
-    if (masked) mask()
+    mask = node?.animate?.({cursor: ['none', 'none']}, {duration: 1, fill: 'both'})
   }
-  function mask() {
-    if (!masked) maskFrame?.('cursor-mask')
-    masked = true
-    cursor ??= target?.animate?.({cursor: ['none', 'none']}, {duration: 1, fill: 'both'})
-  }
-  function unmask() {
-    cursor?.cancel()
-    cursor = null
-    masked = false
-    restore?.()
-    restore = null
+  function release() {
+    mask?.cancel()
+    mask = null
+    relay?.('cursor-off')
+    relay = null
   }
   function remove() {
-    dot?.getAnimations?.({subtree: true}).forEach((a) => a.cancel())
-    dot?.remove()
-    dot = null
-    showing = false
-    unmask()
-    target = maskFrame = null
+    cancelAnimationFrame(raf)
+    release()
+    dot.remove()
   }
-  function paint(t) {
-    const a = clamp(t)
-    dot.style.opacity = clamp(a * 1.25)
-    dot.style.transform = `translate(-50%,-50%) scale(${0.55 + 0.45 * t})`
-    dot.style.filter = a === 1 ? 'none' : `blur(${(1 - a) * 1.8}px)`
-  }
-  function draw() {
-    if (!dot) return
-    const t = spring(size, +showing, 26, 0.73)
-    paint(t)
-    if (!returning && showing && t >= cursorThreshold && !masked) mask()
-    if (!showing && t < cursorThreshold) unmask()
-    if (!showing && t < 0.01) remove()
-  }
-  function show(point, node, brush, relay) {
-    if (!dot) {
-      dot = document.createElement('span')
-      dot.dataset.markTip = ''
-      dot.setAttribute('aria-hidden', 'true')
-      const d = Math.max(4, brush.width * 1.1)
-      dot.style.cssText = `position:fixed;pointer-events:none;z-index:2147483600;box-sizing:content-box;width:${d}px;height:${d}px;border-radius:50%;background:${brush.color};border:1.5px solid white;box-shadow:0 1px 4px #0003`
-      ;(surface.closest('dialog') || document.body).append(dot)
-      if (returning) dot.style.translate = '9px -8px'
-      breathe(dot)
-      snap(size, 0)
+  function play(dialog, point, owner, done) {
+    const stamp = performance.now(),
+      held = stamp - start
+    cancelAnimationFrame(raf)
+    dialog.append(dot)
+    move(point)
+    release()
+    let finished = false,
+      ready = false,
+      settled = false
+    // A document snapshot may take longer than the transition. Hold the
+    // final nib until the ink overlay can paint its own in the same frame.
+    function handoff() {
+      ready = true
+      if (!animated) stop()
+      else if (settled) stop(true)
     }
-    restore = null
-    maskFrame = relay
-    move(point, node)
-    if (!showing) {
-      showing = true
-      draw()
-      wake()
-    }
-  }
-  function hide(immediate, point, node, done) {
-    if (!dot) {
+    function stop(transfer = false) {
+      if (finished) return
+      finished = true
+      owner.removeEventListener('abort', stop)
       done?.()
-      return
+      if (transfer === true && !owner.aborted) requestAnimationFrame(remove)
+      else remove()
     }
-    if (done) restore = done
-    if (immediate || media.matches) return remove()
-    if (point) move(point, node)
-    showing = false
-    wake()
+    owner.addEventListener('abort', stop, {once: true})
+    if (animated) {
+      const duration = engine.duration(id, out, held, true)
+      function tick(now) {
+        const elapsed = Math.max(0, now - stamp)
+        if (elapsed >= duration) {
+          if (out) return stop()
+          renderer.render(engine.nib())
+          settled = true
+          if (ready) stop(true)
+          return
+        }
+        renderer.render(engine.hit(id, held, elapsed, out, true))
+        raf = requestAnimationFrame(tick)
+      }
+      tick(stamp)
+    }
+    return {
+      id,
+      animated,
+      move,
+      handoff,
+      stop,
+      get active() {
+        return !finished
+      }
+    }
   }
-  signal.addEventListener('abort', remove, {once: true})
-  function take() {
-    const el = dot
-    if (el) paint(1)
-    remove()
-    return el
-  }
-  return {show, hide, take}
-}
-
-// Animate the ink inside the moving hotspot so the entrance spring and
-// pointer tracking never have to compete with the breathing animation.
-function breathe(dot) {
-  if (matchMedia('(prefers-reduced-motion:reduce)').matches || !dot.animate) return
-  const halo = document.createElement('i')
-  halo.style.cssText = 'position:absolute;inset:-5px;background:inherit;border-radius:50%;opacity:0'
-  dot.append(halo)
-  const cycle = {duration: 2180, iterations: Infinity, easing: 'linear'}
-  halo.animate(
-    [
-      {opacity: 0.06, transform: 'scale(.6)'},
-      {opacity: 0.19, transform: 'scale(1.08,.98)', offset: 0.42},
-      {opacity: 0.085, transform: 'scale(.95,1.03)', offset: 0.75},
-      {opacity: 0.06, transform: 'scale(.6)'}
-    ].map((frame) => ({...frame, easing: 'ease-in-out'})),
-    cycle
-  )
-  dot.animate(
-    [
-      {scale: '1', borderRadius: '50%'},
-      {scale: '1.19 1.06', borderRadius: '56% 44% 48% 52%'},
-      {scale: '1.06 1.18', borderRadius: '45% 55% 54% 46%'},
-      {scale: '1', borderRadius: '50%'}
-    ].map((frame) => ({...frame, easing: 'ease-in-out'})),
-    cycle
-  )
-}
-
-export function ripple(parent, point, color) {
-  if (matchMedia('(prefers-reduced-motion:reduce)').matches || !parent.animate) return
-  const ring = document.createElement('i')
-  ring.style.cssText = `pointer-events:none;position:fixed;z-index:2147483646;left:${point.clientX}px;top:${point.clientY}px;translate:-50% -50%;width:20px;height:20px;border-radius:50%;border:1.5px solid ${color};box-shadow:0 0 0 1px #fff8`
-  parent.append(ring)
-  const animation = ring.animate(
-    [
-      {scale: '.42', opacity: 0.9},
-      {scale: '.25', offset: 0.13, opacity: 1},
-      {scale: '1.6', opacity: 0}
-    ],
-    {duration: 390, easing: 'cubic-bezier(.2,.65,.32,1)'}
-  )
-  animation.onfinish = animation.oncancel = () => ring.remove()
+  return {id, color: brush.color, animated, move, remove, play}
 }

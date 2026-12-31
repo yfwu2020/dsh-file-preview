@@ -1,4 +1,4 @@
-import {unfold, neck} from './mark-popup.js'
+import {unfold, neck, placement, panelSpring} from './mark-popup.js'
 import {clamp} from './mark-ink.js'
 import {S, snap} from './mark-motion.js'
 
@@ -33,20 +33,21 @@ export function mixer(dialog, fx, brush, {nearStroke, inside, renderInk, control
     }
     return {el: b, s: S(0), lift: S(0)}
   })
-  function beginMix(p, held = false) {
+  function beginMix(p, held = false, button) {
     const {color, width, scale} = brush
     const target = held && nearStroke(p)
     const {width: innerWidth, height: innerHeight} = dialog.getBoundingClientRect()
 
     const baseWidth = clamp(Math.round(target ? target.width * scale : width), 1, 16)
     const idx = inkColors.indexOf(target?.color ?? color)
-    const side = !held && dialog.classList.contains('side') && innerWidth >= 308
-    const x = clamp(side ? p.x + 37 : p.x - 119, 9, innerWidth - 247),
-      y = side ? p.y - 45 : p.y > 150 ? p.y - 126 : p.y + 35
+    mixBox.hidden = false
+    mixBox.inert = false
+    if (!opening.x) mixBox.style.opacity = 0
+    const layout = button ? placement(dialog, button, mixBox, opening, wake) : null
     const a = {
-      x,
-      side,
-      y: clamp(y, 8, innerHeight - 100),
+      layout,
+      x: clamp(p.x - 119, 9, innerWidth - 247),
+      y: clamp(p.y > 150 ? p.y - 126 : p.y + 35, 8, innerHeight - 100),
       p,
       target,
       width: baseWidth,
@@ -72,6 +73,7 @@ export function mixer(dialog, fx, brush, {nearStroke, inside, renderInk, control
     brush.width = baseWidth
     controls()
     wake()
+    return layout
   }
   function changeInk(idx, w) {
     const a = tuning
@@ -122,6 +124,7 @@ export function mixer(dialog, fx, brush, {nearStroke, inside, renderInk, control
         }
       }
     }
+    mixBox.inert = true
     tuning = mixDrag = null
     onClose()
     renderInk()
@@ -160,8 +163,10 @@ export function mixer(dialog, fx, brush, {nearStroke, inside, renderInk, control
   function paintSettings() {
     const a = paintMix
     if (!a) return
-    const rise = spring(opening, tuning ? 1 : 0, tuning ? 24 : 32, tuning ? 0.71 : 0.88)
-    mixBox.hidden = rise < 0.012
+    const rise = a.layout
+      ? panelSpring(spring, opening, !!tuning, a.layout)
+      : spring(opening, +!!tuning, tuning ? 24 : 30, tuning ? 0.75 : 0.86)
+    mixBox.hidden = !tuning && rise < 0.012
     if (mixBox.hidden && !tuning) {
       connect(a.p, 0, 0)
       paintMix = null
@@ -174,13 +179,21 @@ export function mixer(dialog, fx, brush, {nearStroke, inside, renderInk, control
     const bend = spring(elastic, a.held ? (a.bend || 0) * 7 : 0, 30, 0.81)
     const extra = 2 * Math.tanh((a.over || 0) * 0.3)
     mixBox.style.pointerEvents = tuning && !a.held ? 'auto' : 'none'
-    unfold(mixBox, a.p, a.x + bend * 0.4, a.y + extra, a.side, rise, connect)
-    mixBox.style.setProperty('--tone', inkColors[a.idx])
+    if (a.layout) unfold(mixBox, a.layout, rise, connect)
+    else {
+      // A canvas right-drag follows the pointer, independent of the toolbar.
+      connect(null, 0, 0)
+      mixBox.style.transformOrigin = a.p.x - a.x + 'px ' + (a.p.y - a.y) + 'px'
+      mixBox.style.transform = `translate3d(${a.x + bend * 0.4}px,${a.y + extra}px,0) scale(${0.12 + 0.88 * rise})`
+      mixBox.style.opacity = clamp(rise * 1.65)
+      mixBox.style.borderRadius = '24px'
+    }
+    track.style.opacity = beads.style.opacity = clamp((k - 0.26) / 0.62)
     inks.forEach(({el, s, lift}, i) => {
       const gap = i - j,
         delta = i - a.idx
       const up = spring(lift, Number(delta === 0), 29, 0.79)
-      const spread = spring(s, 1, 30 - Math.abs(i - 2.5) * 2, 0.82)
+      const spread = a.layout ? 1 - (1 - k) ** 2 : spring(s, 1, 30 - Math.abs(i - 2.5) * 2, 0.82)
       const follow = gap * Math.exp(-gap * gap * 0.66)
       el.style.transform =
         'translate3d(' +
@@ -208,7 +221,7 @@ export function mixer(dialog, fx, brush, {nearStroke, inside, renderInk, control
       ';box-shadow:0 0 0 .5px #17243226'
     track.lastChild.textContent = a.width + ' px'
     track.setAttribute('aria-valuenow', a.width)
-    if (!a.target && inside(a.p)) {
+    if (!a.layout && !a.target && inside(a.p)) {
       const c = inkColors[a.idx]
       f.save()
       f.globalAlpha = k

@@ -5,9 +5,10 @@ import {captureMark,markSource} from './mark-capture.js'
 import {bindMarkGestures,receiveFrameGesture,finishOption} from './mark-gestures.js'
 import {drawing,brushPreview} from './mark-drawing.js'
 import {button} from './mark-ui.js'
+import {hoverMenus} from './mark-hover.js'
 import {popup} from './mark-popup.js'
-import {confirmDraft} from './mark-confirm.js'
-import {brushTip,ripple} from './mark-tip.js'
+import {brushTip} from './mark-tip.js'
+import {openGallery} from './mark-gallery.js'
 import css from './mark.css'
 
 let active
@@ -48,7 +49,7 @@ async function exportPNG(base,layer,selection){
 
 // In fullscreen, mount inside the existing top-layer preview. A second
 // modal would make the underlying document inert and blur its active input.
-function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mark){
+function openMark({ctx,id,name,container,pane,signal,modal,save,appendCrop},initial,tip,mark){
   if(signal.aborted)return
   const source=markSource(container)
   if(!source)return
@@ -78,44 +79,50 @@ function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mar
     if(shot)shot.canvas.width=layer.width=0
     active=null
   }
-  let dismiss
+  let gallery,entry,departure,hover,closing=false
+  // Keep the editor mounted while its controls retract. Host teardown and
+  // source changes still dispose immediately, even midway through a spring.
   function exit(){
-    if(!save||!drawingState)return close()
-    if(busy||dismiss)return
-    if(drawingState.drawing())drawingState.escape()
-    const changes=drawingState.changes()
-    if(!changes.ink&&!changes.region)return close()
+    if(closing||(busy&&drawingState))return
+    if(drawingState?.drawing())drawingState.escape()
+    retire()
+  }
+  function retire(){
+    if(closing||life.signal.aborted)return
+    closing=true
+    hover?.reset()
+    entry?.stop()
     popupMenu.close()
-    dismiss=confirmDraft(dialog,changes,result=>{
-      dismiss=null
-      if(result==='discard')close()
-      else if(result!=='back')output(result,result==='crop'?changes.region:undefined)
-    })
+    dialog.classList.add('closing')
+    if(!drawingState)return close()
+    drawingState.withdraw(close)
   }
   function requestClose(){
+    if(gallery)return gallery()
     if(busy&&drawingState)return
+    hover?.reset()
     if(popupMenu.open){popupMenu.close();return}
-    if(drawingState?.escape())return
+    if(drawingState?.keepDrawing()||drawingState?.escape())return
     exit()
   }
 
   const more=button(actions,'更多操作','more',()=>{
-    if(!drawingState||busy||drawingState.drawing())return
+    if(closing||!drawingState||busy||drawingState.drawing())return
     popupMenu.toggle()
   })
   const popupMenu=popup(dialog,more,menu,life.signal)
-  const confirm=save&&button(actions,'保存到草稿','check',exit)
-  if(confirm)confirm.className='save'
   const cancel=button(actions,'退出标记','close',exit)
   function item(label,icon,action,shortcut=''){
-    const el=button(menu,label,icon,()=>{popupMenu.close();action()})
+    const el=button(menu,label,icon,()=>{hover?.close();popupMenu.close();action()})
     el.setAttribute('role','menuitem')
     el.append(make('span','',label),make('kbd','',shortcut))
     return el
   }
   const mod=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘':'Ctrl+'
-  const add=save?item('保存到草稿','check',exit,mod+'↵'):item('加入到对话','add',()=>output('add'),mod+'↵')
-  if(!save)add.title='添加到对话'
+  const add=item('加入到对话','add',()=>output('add'),mod+'↵')
+  add.title='添加到对话'
+  const saveItem=save&&item('保存到草稿','check',()=>output('add'),mod+'↵')
+  if(save)add.hidden=true
   const copy=item('复制','copy',()=>output('copy'),mod+'C')
   const download=item('下载','download',()=>output('download'),mod+'S')
   // A focused sandbox can relay edits but never trigger host output.
@@ -125,6 +132,18 @@ function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mar
   menu.append(make('hr'))
   const undo=item('撤销','undo',()=>drawingState.undo.click(),mod+'Z')
   const redo=item('重做','redo',()=>drawingState.redo.click(),mod+'⇧Z')
+  menu.append(make('hr'))
+  item('标记动效','effects',()=>{
+    if(gallery||!drawingState||busy||drawingState.drawing())return
+    option(false)
+    entry?.stop()
+    const covered=[...dialog.children].filter(el=>!el.inert)
+    gallery=openGallery(dialog,brushPreview(),life.signal,()=>{
+      gallery=null
+      for(const el of covered)el.inert=false
+    })
+    for(const el of covered)el.inert=true
+  })
   dialog.oncontextmenu=e=>{
     e.preventDefault()
     e.stopPropagation()
@@ -133,16 +152,24 @@ function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mar
   // would let the release reach a link or control in the live preview.
   let exitPress,exitHeld=false
   function option(held){
+    if(closing||gallery||departure)return
     exitHeld=held
     drawingState?.option(held)
   }
   function plainOption(e){return e.altKey&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey}
   dialog.addEventListener('pointerdown',e=>{
-    if(dismiss)return
+    if(closing||gallery)return
+    hover?.outside(e)
+    if(departure){e.preventDefault();e.stopImmediatePropagation();return}
     if(e.button===0&&plainOption(e)&&pointer===undefined&&!(busy&&drawingState)){
       e.preventDefault()
       e.stopImmediatePropagation()
       exitPress={id:e.pointerId,x:e.clientX,y:e.clientY}
+      if(drawingState){
+        departure=drawingState.depart(e,()=>{
+          if(!exitPress&&departure)completeExit()
+        })
+      }
       if(e.isTrusted)dialog.setPointerCapture?.(e.pointerId)
       return
     }
@@ -152,6 +179,21 @@ function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mar
       e.stopPropagation()
     }
   },true)
+  let releasePoint
+  function completeExit(){
+    departure=null
+    option(false)
+    finishOption(mark,source,releasePoint)
+    exit()
+  }
+  function cancelExit(){
+    exitPress=null
+    const old=departure
+    departure=null
+    old?.stop()
+    if(old)drawingState.resume()
+    option(false)
+  }
   function exitDrag(e){
     if(!exitPress||exitPress.id!==e.pointerId)return
     if(Math.hypot(e.clientX-exitPress.x,e.clientY-exitPress.y)>6)exitPress.dragged=true
@@ -164,40 +206,45 @@ function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mar
     exitDrag(e)
     const {dragged}=exitPress
     exitPress=null
-    if(dragged)return
-    ripple(modal||document.body,e,brushPreview().color)
-    finishOption(mark,source,e)
-    exit()
+    if(dragged)return cancelExit()
+    releasePoint=e
+    if(!departure?.animated||!departure.active){
+      if(departure?.active)departure.stop()
+      else completeExit()
+    }
   },true)
-  dialog.addEventListener('pointercancel',()=>{exitPress=null},true)
+  dialog.addEventListener('pointercancel',cancelExit,true)
   // Don't dismiss a focused web control by interacting with our tools.
   dialog.onmousedown=e=>e.preventDefault()
+  let noNewCrops=false
   function lock(value){
     busy=value
     drawingState?.lock(value)
-    more.disabled=copy.disabled=download.disabled=add.disabled=value
+    more.disabled=download.disabled=value
+    add.disabled=value||noNewCrops
+    copy.disabled=value||!navigator.clipboard?.write||typeof ClipboardItem==='undefined'
     cancel.disabled=value&&!!drawingState
-    if(confirm)confirm.disabled=add.disabled=value||!drawingState?.hasChanges()
+    if(saveItem)saveItem.disabled=value||!drawingState?.hasChanges()
     main.inert=bar.inert=value
   }
   async function output(action,marks){
-    if(!drawingState||busy||drawingState.drawing())return
+    if(closing||!drawingState||busy||drawingState.drawing())return
     popupMenu.close()
     lock(true)
     let count=0
     try{
-      if(save&&(action==='save'||action==='crop')){
-        drawingState.finishInk()
-        const blob=await exportPNG(shot.canvas,layer,marks)
-        if(life.signal.aborted)return
-        const filename=name.replace(/\.[^.]+$/,'')+'.png'
-        save(new File([blob],filename,{type:'image/png'}),marks)
-        close()
-        return
-      }
       const targets=drawingState.prepare(action==='add',marks)
       if(!targets.length){status('截图已加入对话');return}
       if(action==='add'){
+        if(save&&!targets[0].region){
+          if(!drawingState.hasChanges())return
+          const blob=await exportPNG(shot.canvas,layer)
+          if(life.signal.aborted)return
+          const filename=name.replace(/\.[^.]+$/,'')+'.png'
+          save(new File([blob],filename,{type:'image/png'}))
+          retire()
+          return
+        }
         let editor,remaining
         // Encode one region at a time. Only mark it as accepted after DSH
         // has appended the attachment to this conversation's draft.
@@ -205,7 +252,8 @@ function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mar
           const blob=await exportPNG(shot.canvas,layer,region)
           if(life.signal.aborted)return
           const filename=number?shot.name.replace(/\.png$/i,'-'+number+'.png'):shot.name
-          editor=addMarkedImage(ctx,id,new File([blob],filename,{type:'image/png'}))
+          const file=new File([blob],filename,{type:'image/png'})
+          editor=appendCrop?appendCrop(file):addMarkedImage(ctx,id,file)
           count++
           remaining=drawingState.accepted(mark)
         }
@@ -218,7 +266,7 @@ function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mar
         const notice=make('div','mark-notice',count>1?'已加入 '+count+' 张截图':'已加入对话')
         notice.style.cssText='position:fixed;z-index:2147483647;bottom:24px;left:50%;transform:translateX(-50%);padding:7px 14px;border-radius:12px;background:#25262aeb;color:white;font:13px system-ui;pointer-events:none'
         notice.setAttribute('role','status')
-        close()
+        retire()
         parent.append(notice)
         setTimeout(()=>notice.remove(),1400)
         return
@@ -238,7 +286,7 @@ function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mar
       }
     }catch(error){
       if(!life.signal.aborted)status(action==='copy'?'复制失败，请下载图片':(count?'已加入 '+count+' 张。':'')+error.message)
-    }finally{if(!life.signal.aborted)lock(false)}
+    }finally{if(!life.signal.aborted&&!closing)lock(false)}
   }
 
   function position(){
@@ -248,14 +296,7 @@ function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mar
     Object.assign(dialog.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'})
   }
   function keydown(e){
-    if(dismiss){
-      if(e.key==='Escape'){
-        e.preventDefault()
-        e.stopImmediatePropagation()
-        if(!e.repeat)dismiss()
-      }
-      return
-    }
+    if(closing||gallery||departure)return
     if(!e.repeat&&(e.key==='Alt'||e.altKey))option(plainOption(e))
     if(e.isComposing||e.target.closest?.('input,textarea,[contenteditable=true]'))return
     const key=e.key.toLowerCase()
@@ -266,7 +307,7 @@ function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mar
       if(cmd&&['0','-','=','+'].includes(key))drawingState.zoom(key==='0'?0:key==='-'?0.8:1.25)
       else if(cmd&&key==='s')download.click()
       else if(cmd&&key==='c')copy.click()
-      else if(cmd&&key==='enter')add.click()
+      else if(cmd&&key==='enter')(add.hidden?saveItem:add).click()
       else if(cmd&&(key==='z'||key==='y'))(key==='y'||e.shiftKey?redo:undo).click()
       else if(key==='delete'||key==='backspace'){
         if(!e.repeat)drawingState.deleteSelected()
@@ -283,14 +324,13 @@ function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mar
     if(e.key==='Alt'||e.altKey)option(plainOption(e))
     if(e.key===' ')drawingState?.pan(false)
   },listen)
-  window.addEventListener('blur',()=>{exitPress=null;option(false)},listen)
+  window.addEventListener('blur',cancelExit,listen)
   dialog.onkeydown=e=>{if(!e.bubbles)keydown(e)}
   active=host
   signal.addEventListener('abort',close,{once:true})
   ;(modal||document.body).append(host)
   if(save){
-    // Tab must not reach a background thumbnail or Close while there is
-    // unconfirmed ink. The image stays mounted at its original transform.
+    // Keep focus in the editor while the draft image is being marked.
     const viewer=modal.querySelector('#viewer')
     viewer.inert=true
     life.signal.addEventListener('abort',()=>{viewer.inert=false},{once:true})
@@ -314,18 +354,12 @@ function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mar
   let pointer
   const pending=[]
   // Only release the preview cursor after the overlay can take over.
-  let dot=tip?.take()
-  if(dot)dialog.append(dot)
-  if(initial?.button===0)ripple(modal||document.body,initial,brushPreview().color)
-  function handoff(){
-    dot?.remove()
-    dot=null
-  }
+  if(initial?.button===0)entry=tip.take(dialog,initial,brushPreview(),life.signal,()=>drawingState?.wake())
   // Keep scrolling within the overlay, including while the snapshot is loading.
   dialog.addEventListener('wheel',e=>e.stopPropagation(),{passive:true})
   function sample(e,now=performance.now()){
     if(!drawingState){
-      if(dot){dot.style.left=e.clientX+'px';dot.style.top=e.clientY+'px'}
+      if(entry?.active)entry.move(e)
       pending.push({e,now})
       return
     }
@@ -345,13 +379,14 @@ function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mar
   for(const type of ['pointermove','pointerup','pointercancel'])window.addEventListener(type,forward,listen)
   // After button entry, capture an immediate stroke even before the bitmap arrives.
   dialog.addEventListener('pointerdown',e=>{
-    if(drawingState||!busy||pointer!==undefined||e.target!==dialog||e.button!==0)return
+    if(gallery||drawingState||!busy||pointer!==undefined||e.target!==dialog||e.button!==0)return
     const r=source.getBoundingClientRect()
     if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return
     e.preventDefault()
     press(e)
   })
   if(source.matches('iframe.site'))receiveFrameGesture(source,e=>{
+    if(closing||gallery||departure)return
     if(e.type==='option')option(e.held===true)
     else if(e.type==='cursor')drawingState?.nativeCursor(e.cursor)
     else if(e.type==='escape')requestClose()
@@ -374,13 +409,21 @@ function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mar
     const figure=make('figure')
     figure.append(shot.canvas,layer)
     main.replaceChildren(figure)
-    drawingState=drawing({shot,layer,main,bar,item,draft:!!save,signal:life.signal,initial,
-      historyChanged(a,b,empty){
+    drawingState=drawing({shot,layer,main,bar,item,draft:!!save,signal:life.signal,initial,entry,effect:entry?.id,
+      historyChanged(a,b,empty,cropped,sent){
+        noNewCrops=sent
+        add.disabled=busy||sent
         undo.disabled=a;redo.disabled=b
-        if(save)confirm.disabled=add.disabled=empty
-      },add:save?exit:marks=>output('add',marks),say:status})
+        if(saveItem){
+          saveItem.disabled=empty||busy
+          saveItem.hidden=cropped
+          add.hidden=!cropped
+        }
+      },add:marks=>output('add',marks),say:status})
+    hover=hoverMenus(dialog,[drawingState.colors,{button:more,panel:menu,show:popupMenu.show,close:popupMenu.close}],
+      ()=>!closing&&!busy&&!departure&&!gallery&&!exitHeld&&!popupMenu.open&&pointer===undefined&&!drawingState.drawing(),life.signal)
     drawingState.option(exitHeld)
-    handoff()
+    entry?.handoff()
     lock(false)
     pending.splice(0).forEach(({e,now})=>sample(e,now))
     dialog.classList.add('ready')
@@ -388,7 +431,7 @@ function openMark({ctx,id,name,container,pane,signal,modal,save},initial,tip,mar
   }).catch(error=>{
     if(!source.isConnected)return close()
     if(!life.signal.aborted){
-      handoff()
+      entry?.stop()
       busy=false
       pending.length=0
       dialog.classList.add('ready')

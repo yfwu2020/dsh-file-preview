@@ -2748,6 +2748,68 @@ test('sidebar replacements reuse the swap button and app frame across missing an
   assert.equal(tab.querySelector('[data-session-swap]'),null)
 })
 for(const side of [false,true]){
+  test('mark effects share the brush, isolate trial clicks and remember the pinned style, sidebar='+side,async t=>{
+    const {w,d,mountNative,dialog,click,point,space,root}=markHarness(t)
+    const media={matches:true}
+    w.matchMedia=()=>media
+    const store=new Map()
+    Object.defineProperty(w,'localStorage',{value:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)}})
+    const get=w.HTMLCanvasElement.prototype.getContext
+    w.HTMLCanvasElement.prototype.getContext=function(){
+      const ctx=get.call(this)
+      ctx.createImageData=(w,h)=>({data:new Uint8ClampedArray(w*h*4)})
+      return ctx
+    }
+    let image
+    if(side){
+      const tab=mountNative('/demo/b.png')
+      tab.querySelector('article').innerHTML='<div data-image-preview><img></div>'
+      await wait()
+      image=tab.querySelector('img')
+      tab.querySelector('[data-session-mark]').shadowRoot.querySelector('button').click()
+    }else{
+      point(d.querySelector('span'));space()
+      root().querySelectorAll('.thumb')[2].click()
+      await wait()
+      image=root().querySelector('img.hero')
+      root().querySelector('[title="画笔标记"]').click()
+    }
+    await wait()
+    const current=dialog()
+    const swatch=current.querySelector('.swatch')
+    swatch.click();click('青绿');swatch.click()
+    assert.equal(store.get('dsh-file-preview:brush-color'),'#20bc91')
+    click('更多操作');click('标记动效')
+    const gallery=current.querySelector('.mark-gallery').shadowRoot
+    const modes=[...gallery.querySelectorAll('[data-mode]')]
+    assert.deepEqual(modes.map(btn=>btn.textContent),['随机','收藏','固定'])
+    assert.ok(modes.every(btn=>btn.title.length>5))
+    assert.equal(modes[2].getAttribute('aria-pressed'),'true')
+    assert.equal(gallery.querySelector('.current .sample').title,'固定并预览液滴 · 星沫')
+    assert.equal(gallery.querySelectorAll('.item').length,12)
+    modes[1].click()
+    assert.ok(gallery.getElementById('try').disabled)
+    gallery.querySelectorAll('.love')[9].click()
+    assert.equal(gallery.getElementById('try').disabled,false)
+    modes[2].click()
+    gallery.querySelectorAll('.sample')[10].click()
+    const settings=JSON.parse(store.get('dsh-file-preview:mark-effects:v1'))
+    assert.deepEqual([settings.mode,settings.pin,settings.fav],[2,10,[9]])
+    gallery.getElementById('field').dispatchEvent(new w.PointerEvent('pointerdown',{altKey:true,button:0,bubbles:true,composed:true}))
+    gallery.getElementById('close').click()
+    assert.equal(dialog(),current)
+    assert.equal(current.querySelector('.mark-gallery'),null)
+    assert.equal(current.querySelector('main').inert,false)
+    click('退出标记')
+    assert.equal(dialog(),undefined)
+    media.matches=false
+    image.dispatchEvent(new w.PointerEvent('pointermove',{clientX:19,clientY:26,altKey:true,bubbles:true,composed:true}))
+    const tip=d.querySelector('[data-mark-tip]')||root()?.querySelector('[data-mark-tip]')
+    assert.equal(tip.dataset.effect,'10')
+    assert.ok(tip.querySelector('canvas.tiny'))
+    w.dispatchEvent(new w.KeyboardEvent('keyup',{key:'Alt'}))
+    assert.ok(!tip.isConnected)
+  })
   test('edit individual marks, preserve selection on undo, and draw across unselected ink, sidebar='+side,async t=>{
     const {w,d,mountNative,dialog,click,point,space,root}=markHarness(t)
     if(side){
@@ -2802,6 +2864,61 @@ for(const side of [false,true]){
     drag(150,190)
     key('Delete')
     assert.equal(clear.disabled,true)
+  })
+  test('held shape correction, restore, history and pause settings work in place, sidebar='+side,async t=>{
+    const {w,d,mountNative,dialog,click,point,space,root}=markHarness(t)
+    if(side){
+      const tab=mountNative('/demo/b.png')
+      tab.querySelector('article').innerHTML='<div data-image-preview><img></div>'
+      await wait()
+      tab.querySelector('[data-session-mark]').shadowRoot.querySelector('button').click()
+    }else{
+      point(d.querySelector('span'));space()
+      root().querySelectorAll('.thumb')[2].click()
+      await wait()
+      root().querySelector('[title="画笔标记"]').click()
+    }
+    await wait()
+    const ui=dialog(),layer=ui.querySelector('canvas+canvas'),left=side?520:0
+    for(const el of [layer,ui.querySelector('main'),ui.querySelector('dialog')])
+      el.getBoundingClientRect=()=>new w.DOMRect(left,0,800,450)
+    let time=1000
+    w.performance.now=()=>time
+    const send=(type,x,y)=>layer.dispatchEvent(new w.PointerEvent('pointer'+type,{
+      clientX:left+x,clientY:y,button:0,pointerId:1,bubbles:true,cancelable:true
+    }))
+    const get=label=>ui.querySelector('.menu [title="'+label+'"]')
+    const delay=ui.querySelector('.pause input')
+    assert.equal(delay.value,'300')
+    delay.value='150'
+    delay.dispatchEvent(new w.Event('input'))
+    assert.ok(get('撤销').disabled&&get('重做').disabled&&get('清空标记').disabled)
+    const start=()=>{
+      send('down',180,80);send('move',290,310);send('move',60,310);send('move',182,82)
+      time+=160
+    }
+    start();send('up',182,82)
+    assert.ok(!get('恢复手绘').hidden)
+    assert.ok(!get('撤销').disabled&&get('重做').disabled)
+    click('恢复手绘')
+    assert.ok(!get('应用识别').hidden)
+    click('撤销')
+    assert.ok(!get('恢复手绘').hidden&&!get('重做').disabled)
+    click('重做')
+    assert.ok(!get('应用识别').hidden)
+    click('应用识别')
+    click('清空标记')
+    start();send('move',182,82)
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape'}))
+    send('up',182,82)
+    assert.ok(get('恢复手绘').hidden&&!get('清空标记').disabled)
+    click('清空标记')
+    start();send('move',182,82);send('up',330,80)
+    assert.ok(get('恢复手绘').hidden)
+    click('自动平滑')
+    assert.ok(delay.disabled)
+    click('退出标记')
+    assert.equal(dialog(),undefined)
   })
   test('multiple crops follow hover, allow multi-select and skip accepted files on retry, sidebar='+side,async t=>{
     const {w,d,mountNative,dialog,click,point,space,root,target,draft,added}=markHarness(t)
@@ -3593,6 +3710,12 @@ function composerHarness(t){
   const card=env.target.parentElement
   card.dataset.composerSession='id'
   card.insertAdjacentHTML('afterbegin','<button aria-busy="false"><img src="blob:first"></button><button aria-busy="true"><img src="blob:second"></button>')
+  env.target.addEventListener('paste',()=>{
+    const file=env.added.at(-1),id='crop'+env.added.length
+    store.set(id,{kind:'image',id,file,previewUrl:'blob:'+id})
+    input.attachmentIds=[...input.attachmentIds,id]
+    input.publish()
+  })
   const open=async()=>{
     card.querySelectorAll('img')[1].click()
     await wait()
@@ -3614,7 +3737,17 @@ function composerHarness(t){
   }
   return {...env,store,released,published,input,open,mark}
 }
-test('composer gallery isolates unsent images and updates only the confirmed slot',async t=>{
+async function hoverDraftAction(env,x,y,label){
+  const layer=env.dialog().querySelector('canvas+canvas')
+  const point={pointerId:1,button:0,clientX:x,clientY:y,preventDefault(){}}
+  layer.onpointermove(point)
+  for(let i=0;i<2;i++)await new Promise(resolve=>env.w.requestAnimationFrame(resolve))
+  assert.match(layer.title,label)
+  layer.onpointerdown(point)
+  layer.onpointerup(point)
+  await wait()
+}
+test('composer gallery discards on exit and saves only the marked slot with no confirmation',async t=>{
   const {w,root,target,dialog,click,draft,added,open,mark,store,published,released}=composerHarness(t)
   await open()
   const viewer=root(),cells=viewer.querySelectorAll('.thumb')
@@ -3631,22 +3764,17 @@ test('composer gallery isolates unsent images and updates only the confirmed slo
   const hero=viewer.querySelector('.current img.hero')
   const draw=await mark()
   assert.equal(viewer.querySelector('#viewer').inert,true)
-  assert.equal(dialog().querySelector('[title="添加到对话"]'),null)
+  assert.ok(dialog().querySelector('[title="添加到对话"]').hidden)
+  assert.equal(dialog().querySelector('footer [title="保存到草稿"]'),null)
   assert.equal(dialog().querySelector('.batch').hidden,true)
   draw(80,75)
   click('退出标记')
-  assert.ok(dialog().querySelector('.confirm[open]'))
-  click('继续编辑')
-  assert.equal(dialog().querySelector('[title=撤销]').disabled,false)
-  click('退出标记')
-  click('不保存')
   assert.equal(dialog(),undefined)
   assert.deepEqual(published,[])
   assert.deepEqual(released,[])
   ;(await mark())(120,90)
   w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',metaKey:true}))
-  assert.deepEqual(published,[])
-  dialog().querySelector('.confirm [title=保存到草稿]').click()
+  assert.equal(dialog().querySelector('.confirm'),null)
   await wait()
   assert.equal(dialog(),undefined)
   assert.deepEqual(published,[['first','doc','edited0']])
@@ -3669,8 +3797,7 @@ test('composer rejects a busy or failed replacement, rolls back and keeps the in
   await open()
   ;(await mark())(50,60)
   async function save(){
-    click('退出标记')
-    dialog().querySelector('.confirm [title=保存到草稿]').click()
+    click('保存到草稿')
     await wait()
     assert.equal(dialog().querySelector('[title=撤销]').disabled,false)
     assert.deepEqual(draft.attachmentIds,['first','doc','second'])
@@ -3686,8 +3813,18 @@ test('composer rejects a busy or failed replacement, rolls back and keeps the in
   assert.equal(input.attachmentIds,draft.attachmentIds)
   assert.deepEqual(released,['edited0'])
 })
-test('box preference persists across editors and a draft crop needs explicit confirmation',async t=>{
-  const {open,mark,dialog,click,published,w}=composerHarness(t)
+test('the check by a draft stroke replaces its image directly',async t=>{
+  const env=composerHarness(t)
+  await env.open()
+  ;(await env.mark())(100,100)
+  await hoverDraftAction(env,307,237,/保存到草稿/)
+  assert.equal(env.dialog(),undefined)
+  assert.deepEqual(env.published,[['first','doc','edited0']])
+  assert.deepEqual(env.released,['second'])
+})
+test('draft crops append to the composer and its private rail, keeping the original selected',async t=>{
+  const env=composerHarness(t)
+  const {open,mark,dialog,click,published,w,root,store,released}=env
   await open()
   const frame=async()=>{
     ;(await mark())(100,100,true)
@@ -3696,18 +3833,142 @@ test('box preference persists across editors and a draft crop needs explicit con
   assert.equal(await frame(),'')
   click('切换为截图')
   click('退出标记')
-  click('不保存')
   assert.equal(await frame(),'360 × 220')
   click('切换为方框')
   click('退出标记')
-  click('不保存')
   assert.equal(await frame(),'')
   click('切换为截图')
-  click('退出标记')
+  const hero=root().querySelector('.current img.hero')
   let size
   w.HTMLCanvasElement.prototype.toBlob=function(fn){size=[this.width,this.height];fn(new w.Blob(['png']))}
-  click('保存截图 1 · 360 × 220')
-  await wait()
+  await hoverDraftAction(env,257,123,/加入/)
+  assert.equal(dialog(),undefined)
   assert.deepEqual(size,[360,220])
-  assert.deepEqual(published,[['first','doc','edited0']])
+  assert.deepEqual(published,[['first','doc','second','crop1']])
+  assert.deepEqual(released,[])
+  assert.equal(store.get('second').file.name,'second.jpg')
+  assert.equal(root().querySelector('.current img.hero'),hero)
+  assert.equal(hero.src,'blob:second')
+  const cells=root().querySelectorAll('.thumb')
+  assert.equal(cells.length,3)
+  cells[2].click()
+  await wait()
+  assert.equal(root().querySelector('.current img.hero').src,'blob:crop1')
+})
+
+test('hover opens one marking submenu, protects the crossing and releases the canvas immediately',async t=>{
+  const {d,root,w,point,space,dialog}=markHarness(t)
+  point(d.querySelector('span'));space()
+  root().querySelectorAll('.thumb')[2].click()
+  await wait()
+  const advance=fanFrames(w)
+  root().querySelector('[title="画笔标记"]').click()
+  await wait()
+  advance(40)
+  const ui=dialog(),get=s=>ui.querySelector(s)
+  const swatch=get('.swatch'),more=get('[title=更多操作]'),bridge=get('.menu-bridge')
+  const mouse=(el,type,opts={})=>el.dispatchEvent(new w.PointerEvent(type,{pointerType:'mouse',...opts}))
+  const enter=el=>mouse(el,'pointerenter'),leave=el=>mouse(el,'pointerleave')
+  const tick=async(ms=135)=>{await new Promise(resolve=>w.setTimeout(resolve,ms));advance(35)}
+  const expanded=el=>el.getAttribute('aria-expanded')==='true'
+  get('dialog').getBoundingClientRect=()=>new w.DOMRect(0,0,800,600)
+  get('footer').getBoundingClientRect=()=>new w.DOMRect(235,544,330,46)
+  enter(more);leave(more)
+  mouse(swatch,'pointerenter',{pointerType:'touch'})
+  await tick()
+  assert.ok(!expanded(more)&&!expanded(swatch))
+  enter(swatch)
+  await tick()
+  assert.ok(expanded(swatch)&&!bridge.hidden)
+  assert.ok(!get('.hint'))
+  mouse(swatch,'click',{detail:1,bubbles:true})
+  leave(swatch);enter(bridge)
+  await tick(230)
+  assert.ok(expanded(swatch))
+  leave(bridge);enter(get('#mix'))
+  get('[title=青绿]').click()
+  leave(get('#mix'));enter(more)
+  await tick()
+  assert.ok(!expanded(swatch)&&expanded(more))
+  assert.equal(swatch.style.getPropertyValue('--paint'),'#20bc91')
+  const disabledUndo=get('.menu [title=撤销]')
+  assert.ok(disabledUndo.disabled)
+  assert.equal(disabledUndo.style.opacity,'')
+  assert.equal(disabledUndo.style.getPropertyValue('--enter'),'1')
+  const thread=get('.menu').previousElementSibling
+  const initial=thread.firstChild.getAttribute('d')
+  mouse(more,'pointermove',{bubbles:true,clientX:52,clientY:550})
+  advance(8)
+  assert.notEqual(thread.firstChild.getAttribute('d'),initial)
+  assert.match(thread.style.transform,/rotate\(-90deg\)/)
+  assert.ok(Number(thread.style.opacity)>0&&Number(thread.style.opacity)<0.5)
+  leave(more);enter(get('.menu'))
+  await tick(225)
+  assert.ok(expanded(more))
+  leave(get('.menu'))
+  await tick(225)
+  assert.ok(!expanded(more)&&get('.menu').hidden&&bridge.hidden)
+  enter(swatch)
+  await tick()
+  const press=new w.PointerEvent('pointerdown',{pointerType:'mouse',bubbles:true,cancelable:true})
+  get('[title=自动平滑]').dispatchEvent(press)
+  assert.equal(press.defaultPrevented,false)
+  assert.ok(!expanded(swatch)&&bridge.hidden)
+})
+
+test('toolbar and popup retract before the editor is removed, with no tracking light',async t=>{
+  const {d,root,w,point,space,dialog,click}=markHarness(t)
+  point(d.querySelector('span'));space()
+  root().querySelectorAll('.thumb')[2].click()
+  await wait()
+  const advance=fanFrames(w)
+  root().querySelector('[title="画笔标记"]').click()
+  await wait()
+  const ui=dialog(),footer=ui.querySelector('footer')
+  const shape=()=>footer.style.getPropertyValue('--shape')
+  advance(5)
+  const forming=shape()
+  assert.ok(forming)
+  advance(35)
+  const open=shape()
+  assert.notEqual(open,forming)
+  footer.dispatchEvent(new w.PointerEvent('pointermove',{clientX:15,clientY:20}))
+  advance(4)
+  assert.equal(footer.style.getPropertyValue('--glint'),'')
+  // Provide actual clearance above the toolbar for the connecting strand.
+  ui.querySelector('dialog').getBoundingClientRect=()=>new w.DOMRect(0,0,800,600)
+  footer.getBoundingClientRect=()=>new w.DOMRect(235,544,330,46)
+  click('更多操作')
+  advance(5)
+  const neck=ui.querySelector('.menu').previousElementSibling
+  assert.ok(Number(neck.style.opacity)>0)
+  click('更多操作')
+  advance(24)
+  assert.ok(ui.querySelector('.menu').hidden)
+  click('退出标记')
+  advance(4)
+  assert.equal(dialog(),ui)
+  assert.notEqual(shape(),open)
+  advance(25)
+  await Promise.resolve()
+  assert.equal(dialog(),undefined)
+})
+
+test('multiple draft screenshots are appended in order without replacing any earlier slot',async t=>{
+  const env=composerHarness(t)
+  await env.open()
+  const draw=await env.mark()
+  draw(100,100,true)
+  env.click('切换为截图')
+  draw(420,150,true)
+  const batch=env.dialog().querySelector('.batch')
+  assert.equal(batch.hidden,false)
+  assert.equal(batch.textContent,'全部加入 2')
+  batch.click()
+  await wait()
+  assert.equal(env.dialog(),undefined)
+  assert.deepEqual(env.draft.attachmentIds,['first','doc','second','crop1','crop2'])
+  assert.deepEqual(env.released,[])
+  assert.equal(env.root().querySelectorAll('.thumb').length,4)
+  assert.equal(env.root().querySelector('.current img.hero').src,'blob:second')
 })

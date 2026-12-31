@@ -43,7 +43,19 @@ export function pullHandle({fx, f, coarse, signal, thumb, handleSpot, add}) {
   signal.addEventListener('abort', () => clearTimeout(timer), {once: true})
   function startPull(p, h) {
     const at = displayed.target
-    pull = {...thumb(h.mark), mark: h.mark, a: h.a, q: h.q, start: p, p: at, amount: 0, travel: 0, armed: false, color: h.color}
+    pull = {
+      ...thumb(h.mark),
+      mark: h.mark,
+      checked: h.checked,
+      a: h.a,
+      q: h.q,
+      start: p,
+      p: at,
+      amount: 0,
+      travel: 0,
+      armed: false,
+      color: h.color
+    }
     snap(px, at.x)
     snap(py, at.y)
     snap(lean, 0)
@@ -166,7 +178,7 @@ export function pullHandle({fx, f, coarse, signal, thumb, handleSpot, add}) {
       f.restore()
     }
     disk(h.a.x, h.a.y, 3 + 3 * (1 - v) * k, h.color)
-    if (t < 0.42) handle(p, 15 * clamp(1 - 2.35 * t), h.color, 1)
+    if (t < 0.42) handle(p, 15 * clamp(1 - 2.35 * t), h.color, 1, Number(!!h.checked))
     mini(h, p, t, angle, v)
   }
   function flight(now) {
@@ -184,7 +196,7 @@ export function pullHandle({fx, f, coarse, signal, thumb, handleSpot, add}) {
     thread(h.a, p, h.color, 0)
     f.restore()
     mini(h, p, h.s * (1 - a), h.tilt * (1 - a))
-    handle(p, 14 * a, h.color, 1)
+    handle(p, 14 * a, h.color, 1, Number(!!h.checked))
     if (t >= 1) {
       travel = null
       reset()
@@ -207,7 +219,7 @@ export function pullHandle({fx, f, coarse, signal, thumb, handleSpot, add}) {
     if (pendingFlight) {
       const h = pendingFlight
       if (h.s > 0.1) mini(h, h.from, h.s, h.tilt, 1)
-      else handle(h.from, 14, h.color, 1)
+      else handle(h.from, 14, h.color, 1, Number(!!h.checked))
       return
     }
     const h = available && handleSpot()

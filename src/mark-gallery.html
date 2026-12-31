@@ -1,0 +1,28 @@
+<main>
+<header>
+<div class="brand"><svg class="logo" viewBox="0 0 44 44"><path d="M5 23C6 16 11 13 17 14C21 15 22 19 25 22C30 27 26 36 20 38C10 41 3 33 5 23Z"/><circle cx="28" cy="10" r="6.6"/><circle cx="37" cy="25" r="3.7"/></svg><h1>标记动效</h1></div>
+<div class="modes" role="group" aria-label="动效选择模式"><div id="switch"></div>
+<button data-mode="0"><svg viewBox="0 0 24 24"><path d="M3 6h2c6 0 8 12 14 12h2m-3-3 3 3-3 3M3 18h2c2 0 3.2-1 4.5-3M14.5 9C16 7 17 6 19 6h2m-3-3 3 3-3 3"/></svg>随机</button>
+<button data-mode="1"><svg viewBox="0 0 24 24"><path d="M12 21 3.8 12.8C-1 7.8 5.5.4 10.2 5.1L12 7l1.8-1.9C18.5.4 25 7.8 20.2 12.8Z"/></svg>收藏</button>
+<button data-mode="2"><svg viewBox="0 0 24 24"><path d="M12 2 21 11 12 22 3 11Z"/><path d="M8.5 11 12 7.5l3.5 3.5-3.5 4z" fill="currentColor" stroke="none"/></svg>固定</button>
+</div>
+<button id="close" aria-label="关闭标记动效" title="关闭标记动效"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+</header>
+<section class="body">
+<section class="gallery" aria-label="十二款动效">
+<h2 class="rowtitle"><svg viewBox="0 0 24 24"><path d="M2 8h13a3 3 0 1 0-3-3M3 12h16a2.5 2.5 0 1 1-2.5 2.5M2 16h7a2.5 2.5 0 1 1-2.5 2.5"/></svg>流雾</h2>
+<div class="rail" id="fog"></div>
+<h2 class="rowtitle"><svg viewBox="0 0 24 24"><path d="M12 2C10 6 5 10 5 15a7 7 0 0 0 14 0C19 10 14 6 12 2Z"/><path d="M8.5 15a3.5 3.5 0 0 0 2.5 3.2"/></svg>液滴</h2>
+<div class="rail" id="drops"></div>
+<h2 class="rowtitle"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 0 0-14-4L4 8m0-4v4h4M4 14a8 8 0 0 0 14 4l2-2m0 4v-4h-4"/><path d="M12 7.8c-1.2 1.9-3 3.4-3 5.1a3 3 0 0 0 6 0c0-1.7-1.8-3.2-3-5.1Z"/></svg>雾滴循环</h2>
+<div class="rail" id="cycle"></div>
+</section>
+<aside class="stage">
+<div class="stitle"><b>预览</b><button id="rate" aria-label="切换预览速度" title="切换预览速度，不影响实际标记"><svg viewBox="0 0 24 24"><path d="M3 17a10 10 0 1 1 18 0M12 13l5-5M7 13H5m14 0h-2"/><circle cx="12" cy="13" r="1"/></svg><span>1×</span></button></div>
+<div id="field"><canvas id="hero"></canvas><canvas id="pointer" class="tiny" hidden></canvas>
+<div id="empty" hidden><div id="bigHeart"></div><strong>暂无收藏</strong><span>点按爱心添加收藏</span></div></div>
+<div class="controls"><div class="caption" id="caption" aria-live="polite"></div>
+<button class="try" id="try"></button><div id="note">按住 <kbd>Option</kbd> 点击试用</div></div>
+</aside>
+</section>
+</main>

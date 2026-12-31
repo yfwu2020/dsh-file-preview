@@ -1,5 +1,6 @@
 import {make} from './content.js'
 export const icons={
+  effects:'M4 14a5 5 0 1 0 10 0 5 5 0 1 0-10 0M12 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M18 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0',
   smooth:'M3 17C7 17 6 7 10 7S13 17 16 17S19 7 21 7',
   crop:'M6 3v13a2 2 0 0 0 2 2h13M3 6h13a2 2 0 0 1 2 2v13',
   fill:'m4 13 9-9 7 7-9 9H9zM6 3l7 7M4 13h14M20 16q-4 5 0 5t0-5',

@@ -212,8 +212,8 @@ export function apply(ctx){
       let group
       try{group=draftImages(ctx,node)}catch{return}
       if(!group)return
-      const {id,files,initial,image,replace}=group
-      preview(id,files,initial,sourceFor(image,files[initial]),replace)
+      const {id,files,initial,image}=group
+      preview(id,files,initial,sourceFor(image,files[initial]),group)
       e.preventDefault()
       e.stopImmediatePropagation()
     }

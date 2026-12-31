@@ -17,7 +17,7 @@ footer,.bar,.actions{display:flex;align-items:center;gap:3px}
   background:var(--glass);backdrop-filter:blur(18px) saturate(1.25);border-radius:15px;
   box-shadow:0 0 0 .75px var(--rule),0 3px 8px #0001,0 9px 30px #0002
 }
-footer{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);padding:5px;max-width:calc(100% - 16px);overflow:auto;scrollbar-width:none}
+footer{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);max-width:calc(100% - 16px)}
 .side footer{bottom:auto;top:50%;left:10px;transform:translateY(-50%);max-height:calc(100% - 20px)}
 .side :is(footer,.bar,.actions){flex-direction:column}
 .drawing footer{pointer-events:none}
@@ -34,9 +34,23 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 button[title=更多操作] svg{stroke-width:3}
 .bar>i,.actions:before{content:'';width:1px;height:18px;background:var(--rule);margin:0 3px;flex:none}
 .side .bar>i,.side .actions:before{width:18px;height:1px;margin:3px 0}
-.neck{position:absolute;top:0;left:0;transform-origin:0 50%;pointer-events:none;opacity:0;width:34px;height:24px;fill:var(--glass);stroke:none;z-index:2}
-.neck:has(+#mix){fill:#fffffff2}
+.neck{position:absolute;top:0;left:0;transform-origin:0 50%;pointer-events:none;opacity:0;width:40px;height:28px;fill:var(--glass);stroke:none;z-index:2}
+.neck.strand{fill:var(--tool-surface);overflow:visible}
+.menu{background:var(--tool-surface);backdrop-filter:none}
+.menu-bridge{position:absolute;z-index:4;cursor:default}
 .menu{position:absolute;left:0;top:0;padding:5px;min-width:190px;max-height:calc(100% - 12px);overflow:auto;z-index:15}
+dialog:not(.side) .menu{max-height:calc(100% - 86px)}
+.menu>*{opacity:var(--enter,1)}
+.menu>button:disabled{opacity:calc(.35 * var(--enter,1));color:var(--ink)}
+.menu>button:disabled kbd{color:inherit}
+.menu .pause{display:flex;align-items:center;gap:8px;padding:0 9px;height:32px;font-size:12px}
+.pause input{flex:1;width:78px;min-width:50px;margin:0;accent-color:var(--accent);cursor:ew-resize}
+.pause input::-webkit-slider-runnable-track{height:4px;background:var(--rule);border-radius:5px}
+.pause input::-webkit-slider-thumb{appearance:none;margin-top:-4px;width:12px;height:12px;background:var(--accent);border-radius:50%}
+.pause input{appearance:none;background:none;height:24px;touch-action:none}
+.pause output{width:46px;text-align:right;color:var(--dim);font-variant-numeric:tabular-nums}
+.menu .pause:has(:disabled){opacity:calc(.35 * var(--enter,1))}
+.menu .pause :disabled{cursor:default}
 .menu>button{width:100%;grid-template-columns:18px auto 1fr;gap:9px;padding:0 9px;border-radius:8px}
 .menu button:hover:enabled{background:var(--active);color:var(--accent)}
 .menu svg{width:16px;height:16px}
@@ -51,27 +65,38 @@ hr{border:0;height:1px;background:var(--rule);margin:4px}
 .swatch small{font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .side .swatch{width:32px;height:43px;flex-direction:column;gap:3px}
 footer{
-  --fog:light-dark(#fffffff2,#292a2ded);--light:light-dark(#fff,#ffffff33);
   z-index:3;opacity:0;border-radius:28px;padding:6px;gap:5px;isolation:isolate;
-  color:light-dark(#262a32,#eceef3);
-  background:radial-gradient(circle 48px at var(--point,50% 50%),rgb(255 255 255 / var(--glint,0)),transparent),
-    linear-gradient(155deg,light-dark(#ffffff99,#ffffff0e),transparent 62%),var(--fog);
-  backdrop-filter:blur(22px) saturate(1.35);
-  box-shadow:0 0 0 .7px light-dark(#15223324,#ffffff26),inset 0 1px 0 var(--light),
-    0 2px 6px #10192b14,0 9px 28px light-dark(#10192b21,#0004);
+  color:light-dark(#262a32,#eceef3)
 }
-dialog:not(.ready),dialog.first-stroke{cursor:none}
+/* Keep the edge on a single matte surface. No backdrop sampling or
+   bright inset stroke on the moving contour. */
+footer::after{
+  content:'';position:absolute;inset:var(--shape,0);z-index:-1;border-radius:999px;
+  background:var(--tool-surface);pointer-events:none;
+  box-shadow:0 0 0 .75px light-dark(#15223324,#ffffff1f),0 2px 6px #10192b12,0 9px 26px light-dark(#10192b1f,#0003)
+}
+.actions{flex:none}
+@container (max-width:466px){dialog:not(.side) .bar{min-width:0;overflow:auto;scrollbar-width:none}}
+@container (max-height:476px){.side .bar{min-height:0;overflow:auto;scrollbar-width:none}}
+dialog{--tool-surface:light-dark(#fcfcfd,#303034)}
+.neck:has(+footer){fill:var(--tool-surface)}
+.bar>i,.actions:before{opacity:var(--show,1)}
+footer button{opacity:var(--reveal,1)}
+footer button:disabled{opacity:calc(.32 * var(--reveal,1))}
+dialog.closing :is(.effects,.hint,.trash,#mode,figure canvas+canvas){opacity:0;transition:opacity .14s ease-out;animation:none}
+dialog.closing>*{pointer-events:none}
+dialog:not(.ready),dialog.first-stroke,dialog.departing{cursor:none}
+dialog.departing *{cursor:none!important}
 dialog:not(.ready) footer,.first-stroke footer{pointer-events:none}
-main.failed+footer{opacity:1}
-main.failed+footer .actions:before,main.failed+footer :is(.bar,button[title="更多操作"]){display:none}
-footer button{position:relative;width:34px;height:34px;border-radius:50%;transition:color .16s,opacity .16s,background-color .18s}
+main.failed~footer{opacity:1}
+main.failed~footer .actions:before,main.failed~footer :is(.bar,button[title="更多操作"]){display:none}
+footer button{position:relative;width:34px;height:34px;border-radius:50%;transition:color .16s,background-color .18s}
 footer .swatch{width:62px;border-radius:20px}
 .side footer .swatch{width:34px;height:49px;border-radius:20px}
 footer .fill{overflow:hidden}
 footer button>svg,footer .swatch b{transform:var(--glyph);transform-origin:center}
 footer button:hover:enabled,footer button[aria-pressed=true],footer button[aria-pressed=true]:hover{
   background:none;color:inherit}
-footer button:before{content:'';position:absolute;inset:1px;border-radius:inherit;background:currentColor;opacity:calc(.075 * var(--warm,0));pointer-events:none}
 footer button[aria-pressed=true],footer button[aria-pressed=true]:hover{color:var(--accent);background:var(--active)}
 @keyframes float-in{from{opacity:0;scale:.88;translate:0 5px}}
 @media(prefers-reduced-motion:reduce){dialog footer,.menu{transition:none!important;animation:none}}
@@ -82,17 +107,16 @@ footer button[aria-pressed=true],footer button[aria-pressed=true]:hover{color:va
 #mode button{width:69px;position:relative;font-size:12px;gap:5px;height:28px;padding:0;background:transparent;color:inherit;cursor:inherit;transition:color .12s}
 #mode button svg{width:15px;stroke-width:1.8}
 #mode button[aria-pressed=true]{color:#fff}
-#mix{width:238px;height:90px;display:block;border-radius:24px;transform-origin:50% 50%}
+#mix{background:var(--tool-surface);color:var(--ink);box-shadow:0 0 0 .75px var(--rule),0 3px 8px #0001,0 9px 30px #0002;width:238px;height:90px;display:block;border-radius:24px;transform-origin:50% 50%}
 #beads{position:relative;height:49px;width:218px;margin:0 auto;cursor:ew-resize}
 #beads button{width:34px;height:40px;padding:0;position:absolute;top:5px;left:92px;background:none;will-change:transform;transition:none}
 #beads i{display:block;pointer-events:none;width:21px;height:21px;box-shadow:inset 0 0 0 1px #25314520,inset 0 -2px 3px #0001,inset 0 1.2px 2px #fff3,0 2px 3px #09172612;border-radius:50%}
 #beads i:after{content:'';position:absolute;inset:6px 3px;border:1.25px solid currentColor;border-radius:50%;opacity:var(--ring,0)}
 #track{display:flex;gap:10px;align-items:center;position:absolute;left:17px;right:14px;top:48px;height:33px;cursor:ew-resize;outline-offset:4px}
 #track svg{width:156px;height:22px;overflow:visible}
-#track output{font-size:11px;color:#484c55;white-space:nowrap;font-variant-numeric:tabular-nums}
+#track output{font-size:11px;color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
 #knob{position:absolute;pointer-events:none;left:-9px;top:7px;width:19px;height:19px;border-radius:50%;box-shadow:0 1px 5px #1724323d,0 0 0 .7px #17243220;background:white;display:grid;place-items:center}
 #knob i{display:block;border-radius:50%}
-#mix:before{content:'';position:absolute;inset:0;border-radius:24px;pointer-events:none;background:radial-gradient(ellipse at 50% -15%,var(--tone),transparent 70%);opacity:.10}
 #mode button{display:flex;align-items:center;justify-content:center}
 #mode button:hover{background:transparent}
 #track svg{stroke:none}
@@ -109,14 +133,3 @@ footer .batch,footer .batch:hover:enabled{width:auto;padding:0 12px;height:32px;
   .trash:hover svg{transform:rotate(-8deg) scale(1.12)}
   .trash:active svg{transform:scale(.88)}
 }
-
-footer .save,footer .save:hover:enabled{background:var(--accent);color:var(--surface)}
-dialog.confirm{margin:auto;width:min(92%,390px);height:fit-content;max-height:90%;padding:21px;border-radius:22px;background:var(--raised);box-shadow:0 10px 44px #0002;overflow:auto;container-type:normal;cursor:auto}
-dialog.confirm.with-crop{width:min(92%,490px)}
-.confirm::backdrop{background:#12182526;backdrop-filter:blur(3px)}
-.confirm strong{font-size:16px}
-.confirm p{margin:6px 0 18px;color:var(--dim)}
-.confirm div{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap}
-.confirm button{width:auto;border-radius:18px;padding:0 11px;background:var(--tint)}
-.confirm button:last-child{color:var(--surface);background:var(--accent)}
-@media(prefers-reduced-motion:no-preference){.confirm[open]{animation:float-in .3s cubic-bezier(.19,1,.29,1.14)}}

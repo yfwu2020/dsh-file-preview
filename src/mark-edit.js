@@ -47,7 +47,15 @@ export function adjustInk(m, source, b, next) {
     y: next.y + (p.y - b.y) * (b.h ? next.h / b.h : 1)
   })
   m.pts = source.pts.map(map)
-  if (source.form) m.form = {...source.form, pts: source.form.pts.map(map)}
+  if (source.form) {
+    m.form = {...source.form, pts: source.form.pts.map(map)}
+    if (source.form.box) {
+      const a = map(source.form.box),
+        z = map({x: source.form.box.x + source.form.box.w, y: source.form.box.y + source.form.box.h})
+      m.form.box = {...a, w: z.x - a.x, h: z.y - a.y}
+      if (m.amount) m.box = m.form.box
+    }
+  }
 }
 export function adjustArrow(m, source, edge, dx, dy, page, scale) {
   const pts = [source.pts[0], source.pts.at(-1)]

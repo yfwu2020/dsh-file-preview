@@ -1,3 +1,5 @@
+import {closedShape, contour} from './mark-recognize.js'
+
 export const clamp = (v, min = 0, max = 1) => Math.max(min, Math.min(max, v))
 export const mix = (a, b, t) => a + (b - a) * t
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -56,24 +58,9 @@ export function infer(pts, scale, smooth = true) {
   const curve = () => (smooth ? smoothCurve(pts, scale, length) : undefined)
   const start = pts[0],
     end = pts.at(-1)
-  let l = start.x,
-    r = l,
-    t = start.y,
-    b = t,
-    length = 0
-  for (let j = 1; j < pts.length; j++) {
-    const q = pts[j]
-    l = Math.min(l, q.x)
-    r = Math.max(r, q.x)
-    t = Math.min(t, q.y)
-    b = Math.max(b, q.y)
-    length += dist(pts[j - 1], q)
-  }
-  const rx = (r - l) / 2,
-    ry = (b - t) / 2,
-    cx = l + rx,
-    cy = t + ry,
-    chord = dist(start, end)
+  const chord = dist(start, end)
+  let length = 0
+  for (let i = 1; i < pts.length; i++) length += dist(pts[i - 1], pts[i])
   if (chord * scale > 49 && length < chord * 1.085) {
     const tolerance = Math.max(3.5 / scale, chord * 0.038)
     const straight = pts.every(
@@ -81,46 +68,9 @@ export function infer(pts, scale, smooth = true) {
     )
     if (straight) return arrow(pts)
   }
-  if (Math.min(rx, ry) * scale < 13 || chord > Math.max(rx, ry) * 0.98) return curve()
-  const angles = pts.map((q) => Math.atan2((q.y - cy) / ry, (q.x - cx) / rx))
-  let path = 0,
-    dev = 0
-  for (let i = 1; i < pts.length; i++) {
-    const diff = angles[i] - angles[i - 1]
-    path += Math.atan2(Math.sin(diff), Math.cos(diff))
-    dev += Math.abs(Math.hypot((pts[i].x - cx) / rx, (pts[i].y - cy) / ry) - 1)
-  }
-  if (Math.abs(path) < 4.95 || Math.abs(path) > 7.9) return curve()
-  const zones = new Set()
-  let edges = 0
-  for (const q of pts) {
-    const x = (q.x - cx) / rx,
-      y = (q.y - cy) / ry
-    if (Math.abs(x) > 0.78 && Math.abs(y) > 0.78) zones.add((x > 0 ? 1 : 0) + (y > 0 ? 2 : 0))
-    edges += Math.abs(1 - Math.max(Math.abs(x), Math.abs(y))) < 0.115 ? 1 : 0
-  }
-  if (zones.size === 4 && edges / pts.length > 0.75) {
-    return {
-      type: 'rect',
-      box: {x: l, y: t, w: r - l, h: b - t},
-      pts: pts.map((q) => {
-        const x = (q.x - cx) / rx,
-          y = (q.y - cy) / ry
-        return Math.abs(x) > Math.abs(y) ? {x: x < 0 ? l : r, y: q.y} : {x: q.x, y: y < 0 ? t : b}
-      })
-    }
-  }
-  // A fast rectangle may only have samples at the corners. Radial
-  // deviation from an ellipse is meaningful only after ruling out boxes.
-  if (dev / pts.length > 0.24) return curve()
-  const delta = Math.sign(path) * Math.PI * 2 - path
-  return {
-    type: 'oval',
-    pts: angles.map((theta, i) => {
-      const a = theta + delta * (i / (pts.length - 1) - 0.5)
-      return {x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a)}
-    })
-  }
+  const fitted = closedShape(pts, scale)
+  if (fitted && (smooth || fitted.type !== 'curve')) return fitted
+  return curve()
 }
 // Hysteresis keeps the seam quiet when the pointer hovers on its boundary.
 // Area and travel reject taps and lines doubled back on themselves.
@@ -134,7 +84,7 @@ export function trackClosure(m, q, scale) {
   m.closed = m.approach && d < (m.closed ? 19 : 12)
 }
 export function fillable(m) {
-  return !m.crop && !!(m.box || m.closed || (m.amount && m.form.type === 'oval'))
+  return !m.crop && !!(m.box || m.closed || (m.amount && (m.form.closed || m.form.type === 'oval')))
 }
 function washPath(ctx, m, amount) {
   if (!(amount > 0)) return
@@ -154,29 +104,25 @@ function washPath(ctx, m, amount) {
       ctx.fillStyle = tint
     }
   }
-  ctx.fill()
+  ctx.fill(m.form?.type === 'star' ? 'evenodd' : 'nonzero')
   ctx.restore()
 }
 export function stroke(ctx, m, value = m.amount || 0, crop = +!!m.crop, seal = +!!m.closed, wash = +!!m.fill) {
-  if (m.box) return frameDraw(ctx, m, crop, wash)
+  if (m.box && (!m.form?.closed || crop || value === 1)) return frameDraw(ctx, m, crop, wash)
   const pts = m.pts,
     form = m.form
   ctx.lineCap = ctx.lineJoin = 'round'
   ctx.strokeStyle = ctx.fillStyle = m.color
   ctx.lineWidth = m.width
-  if (form?.type === 'rect' && value > 0.01) {
-    const k = clamp((value - 0.38) / 0.61)
-    const b = form.box
-    ctx.save()
-    ctx.globalAlpha *= k
+  if (form?.closed && value !== 0) {
+    const vertices = contour(pts, form, value)
     ctx.beginPath()
-    ctx.roundRect(b.x, b.y, b.w, b.h, Math.min(m.width * 0.9, b.w / 2, b.h / 2))
-    washPath(ctx, m, wash)
+    ctx.moveTo(vertices[0].x, vertices[0].y)
+    for (let i = 1; i < vertices.length; i++) ctx.lineTo(vertices[i].x, vertices[i].y)
+    if (value >= 0.99 || seal >= 0.999) ctx.closePath()
+    washPath(ctx, m, wash * clamp((Math.max(value, seal) - 0.28) / 0.72))
     ctx.stroke()
-    ctx.restore()
-    if (k === 1) return
-    ctx.save()
-    ctx.globalAlpha *= 1 - k
+    return
   }
   const sample = (i) => (value && form ? between(pts[i], form.pts[i], value) : pts[i])
   const a = sample(0)
@@ -201,7 +147,6 @@ export function stroke(ctx, m, value = m.amount || 0, crop = +!!m.crop, seal = +
     }
   }
   ctx.stroke()
-  if (form?.type === 'rect' && value > 0.01) ctx.restore()
 }
 function frameDraw(ctx, m, amount, wash) {
   if (amount >= 1) return
@@ -257,7 +202,7 @@ export function nearestInk(marks, point, scale, includeCrop = true) {
         if (a.y > point.y !== b.y > point.y && point.x < a.x + ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y))
           winding += b.y > a.y ? 1 : -1
       }
-      if (winding) interior = {m, anchor: point, interior: true}
+      if (m.amount && m.form.type === 'star' ? winding % 2 : winding) interior = {m, anchor: point, interior: true}
     }
     if (anchor) return {m, anchor}
   }

@@ -1,3 +1,5 @@
+import {addMarkedImage} from './mark-attachment.js'
+
 // A composer owns a separate, ordered image collection. Never infer ownership
 // from file names or from the conversation's published messages.
 function imageFile(a) {
@@ -31,19 +33,38 @@ export function draftImages(ctx, node) {
   const initial = images.findIndex((a) => a.previewUrl === image.src)
   if (initial < 0) return
   const files = images.map(imageFile)
+  function checkSource(original) {
+    const {attachmentIds: ids, phase} = snapshot()
+    if (
+      sessions.binding(id) !== binding ||
+      input.disposed ||
+      !['plain', 'claimed'].includes(phase) ||
+      !ids.includes(original.id) ||
+      service.resolveDraftAttachments([original.id])[0] !== original
+    ) {
+      throw Error('草稿已变化或正在发送，无法更新。可先复制或下载')
+    }
+    return ids
+  }
+  function append(index, file) {
+    // Use the same composer admission checks as ordinary preview screenshots.
+    checkSource(images[index])
+    const editor = addMarkedImage(ctx, id, file)
+    // A successful paste is final even if its thumbnail is not available yet.
+    let updated
+    try {
+      const [next] = service.resolveDraftAttachments([snapshot().attachmentIds.at(-1)])
+      if (next?.previewUrl && next.file) {
+        updated = imageFile(next)
+        images.push(next)
+      }
+    } catch {}
+    return {editor, updated}
+  }
   function replace(index, file) {
     const original = images[index]
     function check() {
-      const {attachmentIds: ids, phase} = snapshot()
-      if (
-        sessions.binding(id) !== binding ||
-        input.disposed ||
-        !['plain', 'claimed'].includes(phase) ||
-        !ids.includes(original.id) ||
-        service.resolveDraftAttachments([original.id])[0] !== original
-      ) {
-        throw Error('草稿已变化或正在发送，未替换图片。可先复制或下载')
-      }
+      const ids = checkSource(original)
       // DSH exposes append/remove but no replace action. Only use its
       // single-publication path on shells with this exact snapshot contract.
       if (
@@ -85,5 +106,5 @@ export function draftImages(ctx, node) {
     } catch {}
     return updated
   }
-  return {id, files, initial, image, replace}
+  return {id, files, initial, image, replace, append}
 }
